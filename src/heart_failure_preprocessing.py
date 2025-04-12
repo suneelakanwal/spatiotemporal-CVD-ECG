@@ -22,7 +22,7 @@ print("\n First 5 Rows of the Dataset:")
 print(df.head())
 
 print("\n Shape of the Dataset:", df.shape)
-print("\n🧾 Dataset Column Information:")
+print("\n Dataset Column Information:")
 print(df.info())
 
 print("\n Missing Values in Each Column:")
