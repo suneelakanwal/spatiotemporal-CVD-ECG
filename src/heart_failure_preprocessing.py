@@ -17,18 +17,18 @@ import pandas as pd
 
 # Load dataset
 df = pd.read_csv('framingham.csv')
-print("\n✅ Dataset Loaded Successfully!")
-print("\n📌 First 5 Rows of the Dataset:")
+print("\n Dataset Loaded Successfully!")
+print("\n First 5 Rows of the Dataset:")
 print(df.head())
 
-print("\n🔍 Shape of the Dataset:", df.shape)
+print("\n Shape of the Dataset:", df.shape)
 print("\n🧾 Dataset Column Information:")
 print(df.info())
 
-print("\n🚨 Missing Values in Each Column:")
+print("\n Missing Values in Each Column:")
 print(df.isnull().sum())
 
-print("\n📊 Statistical Summary of Numerical Features:")
+print("\n Statistical Summary of Numerical Features:")
 print(df.describe())
 
 from sklearn.impute import KNNImputer
@@ -37,12 +37,12 @@ from sklearn.impute import KNNImputer
 imputer = KNNImputer(n_neighbors=5)
 df_imputed = pd.DataFrame(imputer.fit_transform(df), columns=df.columns)
 
-print("\n✅ Missing Values Handled Using KNN Imputer")
-print("\n🔍 Missing Values After Imputation:")
+print("\n Missing Values Handled Using KNN Imputer")
+print("\n Missing Values After Imputation:")
 print(df_imputed.isnull().sum())
 
 df_imputed['TenYearCHD'] = df_imputed['TenYearCHD'].astype(int)
-print("\n🔧 Converted 'TenYearCHD' to Integer Type:")
+print("\n Converted 'TenYearCHD' to Integer Type:")
 print(df_imputed['TenYearCHD'].value_counts())
 
 import seaborn as sns
