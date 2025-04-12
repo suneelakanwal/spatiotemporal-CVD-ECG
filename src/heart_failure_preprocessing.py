@@ -17,7 +17,7 @@ from sklearn.preprocessing import StandardScaler
 from sklearn.model_selection import train_test_split
 
 from google.colab import files
-uploaded = files.upload()  # Upload 'framingham.csv' from your PC
+uploaded = files.upload()  # Upload 'framingham.csv' from  PC
 
 import pandas as pd
 
