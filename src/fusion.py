@@ -1,15 +1,14 @@
-from tensorflow.keras.layers import LSTM, Bidirectional, Concatenate, Dense, Input
-from tensorflow.keras.models import Model
+
 
 # Inputs
-seq_input = Input(shape=(X_seq.shape[1], X_seq.shape[2]))   # (5, 15)
-gcn_input = Input(shape=(gcn_output.shape[1],))             # (64,)
+seq_input = Input(shape=(X_seq.shape[1], X_seq.shape[2]))  
+gcn_input = Input(shape=(gcn_output.shape[1],))             
 
 # Bi-LSTM
-lstm_out = Bidirectional(LSTM(64))(seq_input)  # Output shape: (128,)
+lstm_out = Bidirectional(LSTM(64))(seq_input)  
 
 # Fusion
-fusion = Concatenate()([lstm_out, gcn_input])  # Shape: (192,)
+fusion = Concatenate()([lstm_out, gcn_input])  
 
 # Dense classifier
 dense1 = Dense(64, activation='relu')(fusion)
@@ -33,15 +32,15 @@ history = fusion_model.fit(
 from tensorflow.keras.layers import Dense, Softmax, Multiply, Lambda
 
 def attention_block(inputs):
-    # inputs: (batch, timesteps, features)
+   
     
-    # Step 1: attention weights
-    attention = Dense(1, activation='tanh')(inputs)          # (batch, timesteps, 1)
-    attention = Softmax(axis=1)(attention)                   # softmax across time
 
-    # Step 2: apply attention
-    weighted = Multiply()([inputs, attention])               # (batch, timesteps, features)
-    context = Lambda(lambda x: tf.reduce_sum(x, axis=1))(weighted)  # (batch, features)
+    attention = Dense(1, activation='tanh')(inputs)          
+    attention = Softmax(axis=1)(attention)                   
+
+   
+    weighted = Multiply()([inputs, attention])               
+    context = Lambda(lambda x: tf.reduce_sum(x, axis=1))(weighted)  
     return context
 
 # Bi-LSTM with attention
