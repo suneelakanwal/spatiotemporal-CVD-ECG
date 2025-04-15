@@ -1,4 +1,5 @@
 
+
 import pandas as pd
 import numpy as np
 import matplotlib.pyplot as plt
@@ -11,7 +12,6 @@ from sklearn.model_selection import train_test_split
 
 data_path = "framingham.csv"  
 df = pd.read_csv(data_path)
-
 
 print("First 5 rows of the dataset:")
 print(df.head())
@@ -26,90 +26,76 @@ plt.title("Missing Values Heatmap")
 plt.show()
 
 
-num_cols = df.select_dtypes(include=np.number).columns.tolist()
-print("\nNumeric columns identified for imputation:", num_cols)
+target_col = "TenYearCHD"  
+
+target = df[target_col]  
+features = df.drop(columns=[target_col])
 
 
-imputer = SimpleImputer(strategy='median')
-df[num_cols] = imputer.fit_transform(df[num_cols])
+num_cols = features.select_dtypes(include=np.number).columns.tolist()
+print("\nNumeric feature columns identified for imputation:", num_cols)
 
 
-print("\nMissing values after imputation:")
-print(df.isnull().sum())
+imputer = SimpleImputer(strategy="median")
+features_imputed = pd.DataFrame(imputer.fit_transform(features), columns=features.columns)
 
 
-
-df['age_raw'] = df['age'].copy()  
+features_imputed["age_raw"] = features_imputed["age"].copy()
 
 
 scaler = StandardScaler()
-df[num_cols] = scaler.fit_transform(df[num_cols])
+
+cols_to_scale = [col for col in num_cols if col != "age"]
+features_scaled = features_imputed.copy()
+features_scaled[cols_to_scale] = scaler.fit_transform(features_imputed[cols_to_scale])
 
 
-cols_to_plot = num_cols[:3]  
-df[cols_to_plot].hist(bins=20, figsize=(12, 5))
-plt.suptitle("Distributions of Scaled Numerical Features")
-plt.show()
+df_processed = features_scaled.copy()
+df_processed[target_col] = target.values
 
-
-age_bins = [20, 40, 50, 60, 80]  
-age_labels = [1, 2, 3, 4]        
-df['time_step'] = pd.cut(df['age_raw'], bins=age_bins, labels=age_labels, include_lowest=True)
-
+age_bins = [20, 40, 50, 60, 80]     
+age_labels = [1, 2, 3, 4]
+df_processed["time_step"] = pd.cut(df_processed["age_raw"], bins=age_bins, labels=age_labels, include_lowest=True)
 
 print("\nDistribution of pseudo time_step based on 'age_raw':")
-print(df['time_step'].value_counts())
+print(df_processed["time_step"].value_counts())
 
 
-df_sorted = df.sort_values('age_raw').reset_index(drop=True)
+df_sorted = df_processed.sort_values("age_raw").reset_index(drop=True)
 
 def create_sliding_windows(data, window_size):
     """
-    Creates overlapping sliding windows on the dataset.
-    
-    Args:
-        data (pd.DataFrame): The data to be windowed.
-        window_size (int): The length of each window.
-    
-    Returns:
-        np.array: Array of sliding window sequences.
+    Create overlapping sliding windows from the DataFrame.
     """
-    X_windows = []
+    windows = []
     for i in range(len(data) - window_size + 1):
         window = data.iloc[i:i+window_size].values
-        X_windows.append(window)
-    return np.array(X_windows)
+        windows.append(window)
+    return np.array(windows)
 
 
-features_for_seq = [col for col in df_sorted.columns if col not in ['TenYearCHD', 'age_raw']]
-window_size = 5  # Example window size
+features_for_seq = [col for col in df_sorted.columns if col not in [target_col]]
+window_size = 5  # Example window size.
 sequences = create_sliding_windows(df_sorted[features_for_seq], window_size)
 print("\nShape of simulated sequences (sliding windows):", sequences.shape)
 
 
-if 'TenYearCHD' in df.columns:
-    print("\nClass distribution for 'TenYearCHD':")
-    class_counts = df['TenYearCHD'].value_counts()
-    print(class_counts)
+print("\nClass distribution for 'TenYearCHD':")
+class_counts = df_processed[target_col].value_counts()
+print(class_counts)
 
-    plt.figure(figsize=(6, 4))
-    sns.barplot(x=class_counts.index, y=class_counts.values, palette='viridis')
-    plt.title("Class Distribution of 'TenYearCHD'")
-    plt.xlabel("TenYearCHD Status")
-    plt.ylabel("Count")
-    plt.show()
-else:
-    print("\nWarning: 'TenYearCHD' column not found. Please confirm the target variable.")
+plt.figure(figsize=(6, 4))
+sns.barplot(x=class_counts.index, y=class_counts.values, palette="viridis")
+plt.title("Class Distribution of 'TenYearCHD'")
+plt.xlabel("TenYearCHD Status")
+plt.ylabel("Count")
+plt.show()
 
 
+X = df_processed.drop(columns=[target_col])
+y = df_processed[target_col]
 
-if 'TenYearCHD' in df.columns:
-    X = df.drop(columns=['TenYearCHD'])
-    y = df['TenYearCHD']
 
-   .
-    X_train, X_test, y_train, y_test = train_test_split(df, y, test_size=0.2, random_state=42)
-    print("\nTraining set shape:", X_train.shape)
-    print("Testing set shape:", X_test.shape)
-else:
-    print("\nWarning: 'TenYearCHD' column not found. Please confirm the target variable.")
+X_train, X_test, y_train, y_test = train_test_split(df_processed, y, test_size=0.2, random_state=42, stratify=y)
+print("\nTraining set shape:", X_train.shape)
+print("Testing set shape:", X_test.shape)
