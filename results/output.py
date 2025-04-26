@@ -1,4 +1,4 @@
- Plot Confusion Matrix
+
 plt.figure(figsize=(6, 5))
 sns.heatmap(conf_matrix, annot=True, fmt="d", cmap="Blues", xticklabels=["Negative", "Positive"], yticklabels=["Negative", "Positive"])
 plt.xlabel("Predicted Label")
@@ -19,13 +19,6 @@ print("F1 Score:  {:.4f}".format(f1))
 report = classification_report(all_targets, final_preds, target_names=["Negative", "Positive"])
 print("\nClassification Report:\n", report)
 
-
-#   all_targets: a 1D NumPy array of binary true labels (0 or 1)
-#   all_preds_probs: a 1D NumPy array of predicted probabilities (values between 0 and 1)
-
-# all_targets = np.concatenate(all_targets).flatten()
-# all_preds_logits = np.concatenate(all_preds).flatten()
-# all_preds_probs = torch.sigmoid(torch.tensor(all_preds_logits)).numpy().flatten()
 
 fpr, tpr, thresholds = roc_curve(all_targets, all_preds_probs)
 
