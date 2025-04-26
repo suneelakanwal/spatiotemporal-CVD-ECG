@@ -1,71 +1,110 @@
-
-
 import pandas as pd
 import numpy as np
 import matplotlib.pyplot as plt
 import seaborn as sns
-
-from sklearn.impute import SimpleImputer
-from sklearn.preprocessing import StandardScaler
+from sklearn.impute import KNNImputer
+from sklearn.preprocessing import RobustScaler, OneHotEncoder
 from sklearn.model_selection import train_test_split
+from imblearn.over_sampling import SMOTE 
 
 
-data_path = "framingham.csv"  
-df = pd.read_csv(data_path)
 
-print("First 5 rows of the dataset:")
+
+df = pd.read_csv("framingham.csv")
+
+print(" First 5 rows of the dataset:")
 print(df.head())
 
 
-print("\nMissing values per column:")
+target_col = "TenYearCHD"
+target = df[target_col].astype(int)
+features = df.drop(columns=[target_col])
+
+
+
+
+print("\n Missing values per column:")
 print(df.isnull().sum())
 
-plt.figure(figsize=(12, 6))
+plt.figure(figsize=(10, 5))
 sns.heatmap(df.isnull(), cbar=False, cmap="viridis")
 plt.title("Missing Values Heatmap")
 plt.show()
 
 
-target_col = "TenYearCHD"  
-
-target = df[target_col]  
-features = df.drop(columns=[target_col])
-
-
 num_cols = features.select_dtypes(include=np.number).columns.tolist()
-print("\nNumeric feature columns identified for imputation:", num_cols)
+cat_cols = features.select_dtypes(exclude=np.number).columns.tolist()
 
 
-imputer = SimpleImputer(strategy="median")
-features_imputed = pd.DataFrame(imputer.fit_transform(features), columns=features.columns)
 
 
-features_imputed["age_raw"] = features_imputed["age"].copy()
+knn_imputer = KNNImputer(n_neighbors=5)
+features_imputed = pd.DataFrame(knn_imputer.fit_transform(features[num_cols]), columns=num_cols)
+
+print("\n Missing values after KNN Imputation:")
+print(features_imputed.isnull().sum())  
 
 
-scaler = StandardScaler()
-
-cols_to_scale = [col for col in num_cols if col != "age"]
-features_scaled = features_imputed.copy()
-features_scaled[cols_to_scale] = scaler.fit_transform(features_imputed[cols_to_scale])
 
 
-df_processed = features_scaled.copy()
-df_processed[target_col] = target.values
+skewed_features = ["BMI", "glucose", "sysBP", "diaBP", "totChol"]
+scaler = RobustScaler()
+features_imputed[skewed_features] = scaler.fit_transform(features_imputed[skewed_features])
 
-age_bins = [20, 40, 50, 60, 80]     
-age_labels = [1, 2, 3, 4]
-df_processed["time_step"] = pd.cut(df_processed["age_raw"], bins=age_bins, labels=age_labels, include_lowest=True)
-
-print("\nDistribution of pseudo time_step based on 'age_raw':")
-print(df_processed["time_step"].value_counts())
+print("\n Statistics of scaled skewed features:")
+print(features_imputed[skewed_features].describe())
 
 
-df_sorted = df_processed.sort_values("age_raw").reset_index(drop=True)
+
+
+encoder = OneHotEncoder(drop='first', sparse_output=False)
+encoded_features = pd.DataFrame(encoder.fit_transform(features[cat_cols]), columns=encoder.get_feature_names_out(cat_cols))
+
+
+features_final = pd.concat([features_imputed, encoded_features], axis=1)
+
+print("\n Shape after encoding categorical features:", features_final.shape)
+
+
+
+
+smote = SMOTE(sampling_strategy=1.0, random_state=42) 
+X_resampled, y_resampled = smote.fit_resample(features_final, target)
+
+print("\n Class distribution after SMOTE:")
+print(pd.Series(y_resampled).value_counts())
+
+plt.figure(figsize=(6, 4))
+sns.barplot(x=pd.Series(y_resampled).value_counts().index, y=pd.Series(y_resampled).value_counts().values, palette="viridis")
+plt.title("Class Distribution After SMOTE")
+plt.xlabel("TenYearCHD Status")
+plt.ylabel("Count")
+plt.show()
+
+
+
+
+X_train, X_test, y_train, y_test = train_test_split(X_resampled, y_resampled, test_size=0.2, stratify=y_resampled, random_state=42)
+
+print("\n Final training set shape:", X_train.shape)
+print(" Final testing set shape:", X_test.shape)
+
+
+
+
+df_processed = pd.concat([features_final, pd.Series(target, name=target_col)], axis=1)
+df_processed.to_csv("processed_data.csv", index=False)  #  Saves file for graph learning step
+print(" Processed dataset saved as 'processed_data.csv'")
+
+
+
+
+window_size = 5  
+df_sorted = df_processed.sort_values("age").reset_index(drop=True)
 
 def create_sliding_windows(data, window_size):
     """
-    Create overlapping sliding windows from the DataFrame.
+    Create overlapping sliding windows from the dataset.
     """
     windows = []
     for i in range(len(data) - window_size + 1):
@@ -74,28 +113,12 @@ def create_sliding_windows(data, window_size):
     return np.array(windows)
 
 
-features_for_seq = [col for col in df_sorted.columns if col not in [target_col]]
-window_size = 5  # Example window size.
+features_for_seq = [col for col in df_sorted.columns if col not in ['TenYearCHD', 'age_raw', 'time_step']]
+print("\nFeatures used for sliding windows:", features_for_seq)  # Should print 15 columns.
+
 sequences = create_sliding_windows(df_sorted[features_for_seq], window_size)
-print("\nShape of simulated sequences (sliding windows):", sequences.shape)
+print("\nShape of simulated sequences (sliding windows):", sequences.shape)  # Expected: (num_samples, 5, 15)
 
 
-print("\nClass distribution for 'TenYearCHD':")
-class_counts = df_processed[target_col].value_counts()
-print(class_counts)
-
-plt.figure(figsize=(6, 4))
-sns.barplot(x=class_counts.index, y=class_counts.values, palette="viridis")
-plt.title("Class Distribution of 'TenYearCHD'")
-plt.xlabel("TenYearCHD Status")
-plt.ylabel("Count")
-plt.show()
-
-
-X = df_processed.drop(columns=[target_col])
-y = df_processed[target_col]
-
-
-X_train, X_test, y_train, y_test = train_test_split(df_processed, y, test_size=0.2, random_state=42, stratify=y)
-print("\nTraining set shape:", X_train.shape)
-print("Testing set shape:", X_test.shape)
+np.save("sliding_windows.npy", sequences)
+print(" Sliding window sequences saved as 'sliding_windows.npy'")
