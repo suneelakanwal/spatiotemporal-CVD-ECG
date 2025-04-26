@@ -1,115 +1,143 @@
-import numpy as np
+# Graph Learning & Attention Graph Convolutional Network (AGCN)
 
-def create_sliding_windows(X, y, window_size=5, stride=1):
-    X_seq, y_seq = [], []
-    for i in range(0, len(X) - window_size + 1, stride):
-        X_seq.append(X[i:i+window_size].values)
-        y_seq.append(y[i+window_size-1])  
-    return np.array(X_seq), np.array(y_seq)
+feature_columns = [col for col in df_processed.columns if col not in ['TenYearCHD', 'age_raw', 'time_step']]
+print("Feature columns used for graph construction:", feature_columns)
 
-# Apply sliding window
-window_size = 5
-stride = 1
-X_seq, y_seq = create_sliding_windows(X_train_balanced, y_train_balanced, window_size, stride)
 
-print(" Sliding windows created")
-print("Input sequence shape:", X_seq.shape)   
-print("Target shape:", y_seq.shape)
+if df_processed[feature_columns].isnull().sum().sum() > 0:
+    print("Warning: Missing values found in feature columns. Dropping rows with NaN values.")
+    df_processed = df_processed.dropna(subset=feature_columns)
 
-#Bi-LSTM model
 
-from tensorflow.keras.models import Sequential
-from tensorflow.keras.layers import Dense
+X_graph = df_processed[feature_columns].values
 
-model = Sequential([
-    Dense(64, activation='relu', input_shape=(15,)),  
-    Dense(32, activation='relu'),
-    Dense(1, activation='sigmoid')  
-])
 
-# Compile the model
-model.compile(loss='binary_crossentropy', optimizer='adam', metrics=['accuracy'])  
+knn_graph = kneighbors_graph(X_graph, n_neighbors=5, mode='distance', include_self=False)  #  Adjusted neighbor count
+A_coo = coo_matrix(knn_graph)
 
-history = model.fit(
-    X_train, y_train,
-    validation_data=(X_val, y_val),
-    epochs=20,
-    batch_size=32
+edge_index, edge_weight = from_scipy_sparse_matrix(A_coo)
+
+data = Data(
+    x=torch.tensor(X_graph, dtype=torch.float),
+    edge_index=edge_index,
+    edge_attr=torch.tensor(edge_weight, dtype=torch.float).clone().detach()
 )
 
-#Graph Learning Layer
-from sklearn.metrics.pairwise import cosine_similarity
+print("\nGraph data object created with {} nodes and {} edges.".format(data.num_nodes, data.num_edges))
+
+
+class OptimizedAGCN(nn.Module):
+    def __init__(self, in_channels, hidden_channels, out_channels, heads=4, dropout=0.3):
+        super(OptimizedAGCN, self).__init__()
+        self.gat1 = GATConv(in_channels, hidden_channels, heads=heads, dropout=dropout)
+        self.norm1 = nn.LayerNorm(hidden_channels * heads) 
+        self.gat2 = GATConv(hidden_channels * heads, out_channels, heads=1, concat=False, dropout=dropout)
+        self.norm2 = nn.LayerNorm(out_channels)
+
+    def forward(self, data):
+        x, edge_index, edge_weight = data.x, data.edge_index, data.edge_attr
+        x = self.gat1(x, edge_index, edge_weight)
+        x = F.elu(self.norm1(x))  
+        x = self.gat2(x, edge_index, edge_weight)
+        return self.norm2(x)
+
+
+model = OptimizedAGCN(in_channels=len(feature_columns), hidden_channels=64, out_channels=16, heads=4, dropout=0.3)
+
+print("\nAGCN model summary:")
+print(model)
+
+model.eval()
+with torch.no_grad():
+    node_embeddings = model(data)
+
+print("\nOptimized Node embeddings shape:", node_embeddings.shape)  
+
+embeddings_np = node_embeddings.cpu().numpy()
+pca = PCA(n_components=2)
+embeddings_2d = pca.fit_transform(embeddings_np)
+
+#Time Attention + Bi-LSTM for Temporal Dependencies
+
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+from torch.utils.data import TensorDataset, DataLoader
+import matplotlib.pyplot as plt
 import numpy as np
 
-def learn_graph(X_seq):
-    """
-    X_seq: shape (n_samples, window_size, n_features)
-    Returns: adjacency matrix (n_samples x n_samples)
-    """
-    # Flatten the temporal sequence for graph similarity
-    n_samples = X_seq.shape[0]
-    flattened = X_seq.reshape(n_samples, -1)  # (samples, window_size * features)
+class TimeAttentionBiLSTM(nn.Module):
+    
+    def __init__(self, input_dim, hidden_dim, num_layers=3, dropout=0.2):
+        
+        super(TimeAttentionBiLSTM, self).__init__()
+        self.hidden_dim = hidden_dim
 
-    # Compute cosine similarity between sequences
-    similarity_matrix = cosine_similarity(flattened)
+        self.bilstm = nn.LSTM(
+            input_dim,
+            hidden_dim,
+            num_layers=num_layers,
+            batch_first=True,
+            bidirectional=True,
+            dropout=dropout if num_layers > 1 else 0.0  
+        )
 
-    # Optional: thresholding to sparsify
-    threshold = 0.5
-    adjacency = (similarity_matrix >= threshold).astype(float)
+        self.dropout = nn.Dropout(dropout)
 
-    np.fill_diagonal(adjacency, 0)  # Remove self-loops if needed
+        self.norm_layer = nn.LayerNorm(hidden_dim * 2)
+       
+        self.attention_layer = nn.Linear(hidden_dim * 2, 1)
 
-    return adjacency
+    def forward(self, x):
+        
+        lstm_out, _ = self.bilstm(x)  
 
+       
+        lstm_out = self.dropout(lstm_out)
 
-adj_matrix = learn_graph(X_seq)
-print("✅ Adjacency matrix computed!")
-print("Adjacency shape:", adj_matrix.shape)
+        lstm_out = self.norm_layer(lstm_out)
 
-#Custom Graph Convolution Layer
-import tensorflow as tf
+        attention_scores = self.attention_layer(lstm_out)  
 
-class GraphConvolution(tf.keras.layers.Layer):
-    def __init__(self, output_dim, activation=None):
-        super(GraphConvolution, self).__init__()
-        self.output_dim = output_dim
-        self.activation = activation
+        attention_weights = F.softmax(attention_scores, dim=1)  
 
-    def build(self, input_shape):
-        self.kernel = self.add_weight(name='kernel',
-                                      shape=(int(input_shape[0][-1]), self.output_dim),
-                                      initializer='glorot_uniform',
-                                      trainable=True)
+        weighted_representation = torch.sum(lstm_out * attention_weights, dim=1)  
 
-    def call(self, inputs):
-        X, A = inputs  
-        AX = tf.matmul(A, X)
-        out = tf.matmul(AX, self.kernel)
-        if self.activation:
-            out = self.activation(out)
-        return out
+        return weighted_representation, attention_weights
 
 
-X_graph_input = X_seq.reshape((X_seq.shape[0], -1))  
+
+sequences_tensor = torch.tensor(sequences, dtype=torch.float)
+
+assert sequences_tensor.shape[2] == 15, f"Expected 15 features, but got {sequences_tensor.shape[2]}. Check Step 1."
+
+sequences_tensor = sequences_tensor[~torch.isnan(sequences_tensor).any(dim=(1, 2))]
+
+batch_size = 32
+dataset = TensorDataset(sequences_tensor)
+dataloader = DataLoader(dataset, batch_size=batch_size, shuffle=True)
+
+input_dim = sequences_tensor.shape[2]   
+hidden_dim = 64                           
+num_layers = 3                            
+dropout = 0.3                            
 
 
-X_tensor = tf.convert_to_tensor(X_graph_input, dtype=tf.float32)
-A_tensor = tf.convert_to_tensor(adj_matrix, dtype=tf.float32)
+model_time = TimeAttentionBiLSTM(input_dim, hidden_dim, num_layers, dropout)
+print("Initialized TimeAttentionBiLSTM with parameters:")
+print(model_time)
 
-
-X_input = tf.keras.Input(shape=(X_graph_input.shape[1],))     
-A_input = tf.keras.Input(shape=(X_graph_input.shape[0],))     
-
-
-gcn_1 = GraphConvolution(128, activation=tf.nn.relu)([X_input, A_input])
-gcn_2 = GraphConvolution(64, activation=tf.nn.relu)([gcn_1, A_input])
-
-
-gcn_model = tf.keras.Model(inputs=[X_input, A_input], outputs=gcn_2)
-
-# Step 6: Run the model on the TENSOR inputs
-gcn_output = gcn_model([X_tensor, A_tensor])
-print(" GCN output shape:", gcn_output.shape)
+model_time.eval()  
+with torch.no_grad():
+    for batch in dataloader:
+        batch_seq = batch[0]  
+        weighted_repr, attn_weights = model_time(batch_seq)
+        print("Batch sequence shape:", batch_seq.shape)              
+        print("Weighted representation shape:", weighted_repr.shape)  
+        print("Attention weights shape:", attn_weights.shape)         
+        sample_attn = attn_weights[0].squeeze(-1).cpu().numpy()       
+        print("Attention weights for the first sample in batch:", sample_attn)
+        break 
 
 
 
