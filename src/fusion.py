@@ -1,63 +1,49 @@
 
 
-# Inputs
-seq_input = Input(shape=(X_seq.shape[1], X_seq.shape[2]))  
-gcn_input = Input(shape=(gcn_output.shape[1],))             
-
-# Bi-LSTM
-lstm_out = Bidirectional(LSTM(64))(seq_input)  
-
-# Fusion
-fusion = Concatenate()([lstm_out, gcn_input])  
-
-# Dense classifier
-dense1 = Dense(64, activation='relu')(fusion)
-dense2 = Dense(32, activation='relu')(dense1)
-output = Dense(1, activation='sigmoid')(dense2)
-
-# Build model
-fusion_model = Model(inputs=[seq_input, gcn_input], outputs=output)
-fusion_model.compile(loss='binary_crossentropy', optimizer='adam', metrics=['accuracy'])
-
-# Train model
-history = fusion_model.fit(
-    [X_seq, gcn_output],
-    y_seq,
-    validation_split=0.2,
-    epochs=20,
-    batch_size=32
-)
-
-#Add Attention Layer (Bi-LSTM + Attention)
-from tensorflow.keras.layers import Dense, Softmax, Multiply, Lambda
-
-def attention_block(inputs):
+class FeatureFusion(nn.Module):
    
-    
+    def __init__(self, graph_dim, temporal_dim, fusion_output_dim=64):
+        super(FeatureFusion, self).__init__()
 
-    attention = Dense(1, activation='tanh')(inputs)          
-    attention = Softmax(axis=1)(attention)                   
+        self.graph_weight = nn.Parameter(torch.ones(1))
+        self.temporal_weight = nn.Parameter(torch.ones(1))
 
-   
-    weighted = Multiply()([inputs, attention])               
-    context = Lambda(lambda x: tf.reduce_sum(x, axis=1))(weighted)  
-    return context
+        self.fusion_layer1 = nn.Linear(graph_dim + temporal_dim, fusion_output_dim * 2)
+        self.fusion_layer2 = nn.Linear(fusion_output_dim * 2, fusion_output_dim)
 
-# Bi-LSTM with attention
-lstm_seq = Bidirectional(LSTM(64, return_sequences=True))(seq_input)
-attn_out = attention_block(lstm_seq)  # (batch, 128)
+    def forward(self, graph_batch, temporal_batch):
+        
+        assert graph_batch.shape[0] == temporal_batch.shape[0], "Batch sizes must match for fusion."
+        assert graph_batch.shape[1] + temporal_batch.shape[1] == self.fusion_layer1.in_features, "Feature dimensions must align."
 
-# Fusion with GCN
-fusion = Concatenate()([attn_out, gcn_input])
+        weighted_graph = self.graph_weight * graph_batch
+        weighted_temporal = self.temporal_weight * temporal_batch
 
-dense1 = Dense(64, activation='relu')(fusion)
-dense2 = Dense(32, activation='relu')(dense1)
-output = Dense(1, activation='sigmoid')(dense2)
+        fused_features = torch.cat((weighted_graph, weighted_temporal), dim=1)
 
-history = fusion_model.fit(
-    [X_seq, gcn_output],
-    y_seq,
-    validation_split=0.2,
-    epochs=20,
-    batch_size=32
-)
+        fused_output = F.elu(self.fusion_layer1(fused_features)) 
+        fused_output = F.elu(self.fusion_layer2(fused_output))  
+
+        return fused_output
+
+node_embeddings = torch.randn(4240, 16)  
+weighted_repr   = torch.randn(32, 64)   
+
+batch_size = weighted_repr.shape[0]
+graph_batch = node_embeddings[:batch_size]  
+temporal_batch = weighted_repr  
+
+graph_dim = 16
+temporal_dim = 64
+fusion_output_dim = 64
+
+fusion_model = FeatureFusion(graph_dim, temporal_dim, fusion_output_dim)
+print("\nFeatureFusion model summary:")
+print(fusion_model)
+
+fused_output = fusion_model(graph_batch, temporal_batch)
+
+
+print("Graph batch shape:", graph_batch.shape)     
+print("Temporal batch shape:", temporal_batch.shape)  
+print("Fused feature shape before linear transformation:", fused_output.shape)  
