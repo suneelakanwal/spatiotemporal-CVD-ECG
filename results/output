@@ -1,1 +1,22 @@
+ Plot Confusion Matrix
+plt.figure(figsize=(6, 5))
+sns.heatmap(conf_matrix, annot=True, fmt="d", cmap="Blues", xticklabels=["Negative", "Positive"], yticklabels=["Negative", "Positive"])
+plt.xlabel("Predicted Label")
+plt.ylabel("True Label")
+plt.title("Confusion Matrix")
+plt.show()
+
+
+precision = precision_score(all_targets, final_preds)
+recall = recall_score(all_targets, final_preds)
+f1 = f1_score(all_targets, final_preds)
+
+print("Precision: {:.4f}".format(precision))
+print("Recall:    {:.4f}".format(recall))
+print("F1 Score:  {:.4f}".format(f1))
+
+
+report = classification_report(all_targets, final_preds, target_names=["Negative", "Positive"])
+print("\nClassification Report:\n", report)
+
 
