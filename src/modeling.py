@@ -1,4 +1,4 @@
-# Graph Learning & Attention Graph Convolutional Network (AGCN)
+# Graph Learning &  Graph Attention Network (GAT)
 
 feature_columns = [col for col in df_processed.columns if col not in ['TenYearCHD', 'age_raw', 'time_step']]
 print("Feature columns used for graph construction:", feature_columns)
@@ -26,9 +26,9 @@ data = Data(
 print("\nGraph data object created with {} nodes and {} edges.".format(data.num_nodes, data.num_edges))
 
 
-class OptimizedAGCN(nn.Module):
+class OptimizedGAT(nn.Module):
     def __init__(self, in_channels, hidden_channels, out_channels, heads=4, dropout=0.3):
-        super(OptimizedAGCN, self).__init__()
+        super(OptimizedGAT, self).__init__()
         self.gat1 = GATConv(in_channels, hidden_channels, heads=heads, dropout=dropout)
         self.norm1 = nn.LayerNorm(hidden_channels * heads) 
         self.gat2 = GATConv(hidden_channels * heads, out_channels, heads=1, concat=False, dropout=dropout)
@@ -42,9 +42,9 @@ class OptimizedAGCN(nn.Module):
         return self.norm2(x)
 
 
-model = OptimizedAGCN(in_channels=len(feature_columns), hidden_channels=64, out_channels=16, heads=4, dropout=0.3)
+model = OptimizedGAT(in_channels=len(feature_columns), hidden_channels=64, out_channels=16, heads=4, dropout=0.3)
 
-print("\nAGCN model summary:")
+print("\nGAT model summary:")
 print(model)
 
 model.eval()
