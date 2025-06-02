@@ -1,72 +1,48 @@
 
 
 target_col = "TenYearCHD"
-# Use all columns except the target for graph features
+
 feature_columns_graph = [col for col in df_processed_balanced.columns if col != target_col]
 
-# Extract features
+
 X_graph = df_processed_balanced[feature_columns_graph].values
-# Extract target (for potential later use, not needed for graph creation)
+
 y_graph = df_processed_balanced[target_col].values
 
 print(f"Features shape for graph creation: {X_graph.shape}")
 print(f"Target shape: {y_graph.shape}")
 
 
-# 2. Feature Representation for Graph Construction
-
-# The data loaded from 'processed_balanced_data.csv' is already scaled (using RobustScaler).
-# For k-NN graph construction based on distance, scaling is important.
-# We will use the existing scaled features directly.
 X_for_knn = X_graph
 
 print("\nUsing RobustScaled features from Step 1 for KNN graph construction.")
 
 
-# 3. KNN Graph Construction (Optimized)
 
-# Building a k-NN graph where each node represents a patient.
-# Edges connect patients who are "similar" in the feature space.
-# 'mode='connectivity'' creates a binary adjacency matrix (1 if connected, 0 otherwise).
-# 'include_self=False' ensures no self-loops (a patient isn't connected to themselves).
-# Choosing 'n_neighbors' is a hyperparameter. More neighbors mean a denser graph.
-n_neighbors = 10 # Increased neighbors might provide richer local information
+n_neighbors = 10 
 
 print(f"\nBuilding KNN graph with n_neighbors={n_neighbors}...")
-# Using the pre-scaled data X_for_knn
+
 knn_graph = kneighbors_graph(X_for_knn, n_neighbors=n_neighbors, mode='connectivity', include_self=False, n_jobs=-1) # Use all cores
 
-# Convert the sparse graph matrix to COOrdinate format
+
 A_coo = coo_matrix(knn_graph)
 
-# Convert sparse adjacency matrix to PyTorch Geometric format
-# edge_index: [2, num_edges] - Stores the indices of connected nodes.
-# edge_attr: [num_edges] - Could store edge weights, but 'connectivity' mode results in binary edges, so we might discard edge_attr or keep it as 1s.
-# Keeping edge_attr as 1s implicitly indicates connection strength.
+
 edge_index, edge_weight = from_scipy_sparse_matrix(A_coo)
-# edge_weight will be all 1s if mode='connectivity'. If mode='distance', it would be distances.
-# For GATConv, edge_attr is often not used unless you want weighted attention based on edges.
-# Let's pass None for edge_attr initially unless we have meaningful edge weights.
-# edge_index, _ = from_scipy_sparse_matrix(A_coo) # Discard edge_weight (all ones)
 
-
-# Create the graph data object for PyTorch Geometric
-# x: Node features [num_nodes, num_features]
-# edge_index: Graph connectivity [2, num_edges]
 data = Data(
-    x=torch.tensor(X_graph, dtype=torch.float), # Use the original features (after scaling)
+    x=torch.tensor(X_graph, dtype=torch.float),
     edge_index=edge_index
-    # Optional: edge_attr=torch.tensor(edge_weight, dtype=torch.float) if using edge weights in GAT
+    
 )
 
-print(f"\n✅ Graph data object created with {data.num_nodes} nodes and {data.num_edges} edges.")
-# Check if graph is connected (optional but good for dense graphs)
-# from torch_geometric.utils import is_connected
-# print(f"Is graph connected? {is_connected(data.edge_index, data.num_nodes)}")
+print(f"\n Graph data object created with {data.num_nodes} nodes and {data.num_edges} edges.")
 
 
 
-# 4. Define Optimized GAT Model
+
+#  Define Optimized GAT Model
 
 class OptimizedGAT(nn.Module):
     """
@@ -75,7 +51,7 @@ class OptimizedGAT(nn.Module):
     """
     def __init__(self, in_channels, hidden_channels, out_channels, heads=8, dropout=0.3): # Increased dropout
         super(OptimizedGAT, self).__init__()
-        self.dropout = dropout # Store dropout rate
+        self.dropout = dropout 
 
         # GAT Layer 1
         self.conv1 = GATConv(in_channels, hidden_channels, heads=heads, dropout=dropout)
