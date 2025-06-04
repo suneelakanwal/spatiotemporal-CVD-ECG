@@ -53,15 +53,14 @@ class OptimizedGAT(nn.Module):
         super(OptimizedGAT, self).__init__()
         self.dropout = dropout 
 
-        # GAT Layer 1
+    
         self.conv1 = GATConv(in_channels, hidden_channels, heads=heads, dropout=dropout)
-        self.bn1 = nn.BatchNorm1d(hidden_channels * heads) # Batch Norm after first conv output
+        self.bn1 = nn.BatchNorm1d(hidden_channels * heads) 
 
-        # GAT Layer 2
-        self.conv2 = GATConv(hidden_channels * heads, hidden_channels, heads=heads//2, dropout=dropout) # Reduced heads in later layers
-        self.bn2 = nn.BatchNorm1d(hidden_channels * (heads//2)) # Batch Norm
+        self.conv2 = GATConv(hidden_channels * heads, hidden_channels, heads=heads//2, dropout=dropout) 
+        self.bn2 = nn.BatchNorm1d(hidden_channels * (heads//2)) 
 
-        # GAT Layer 3 (Optional - Added for deeper processing)
+       
         self.conv3 = GATConv(hidden_channels * (heads//2), hidden_channels, heads=heads//4 if heads > 4 else 1, dropout=dropout) # More layers
         self.bn3 = nn.BatchNorm1d(hidden_channels * (heads//4 if heads > 4 else 1)) # Batch Norm
 
