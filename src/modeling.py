@@ -155,5 +155,213 @@ legend.get_texts()[1].set_text(legend_labels[1])
 
 plt.show()
 
+ 
+seed = 42
+torch.manual_seed(seed)
+np.random.seed(seed)
+random.seed(seed)
+if torch.cuda.is_available():
+    torch.cuda.manual_seed_all(seed)
+    torch.backends.cudnn.deterministic = True
+    torch.backends.cudnn.benchmark = False
 
-print("\n Step 2: Graph Creation and GAT Node Embedding Complete!")
+
+device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+print(f"Using device: {device}")
+
+
+
+try:
+    df_processed_balanced = pd.read_csv("processed_balanced_data.csv")
+    print(" Loaded processed and balanced dataset with shape:", df_processed_balanced.shape)
+except FileNotFoundError:
+    print("Error: processed_balanced_data.csv not found. Please ensure Step 1 was run successfully.")
+    exit() 
+
+
+target_col = "TenYearCHD"
+
+feature_columns_temporal = [col for col in df_processed_balanced.columns if col != target_col]
+
+
+X_temporal_features = df_processed_balanced[feature_columns_temporal].values
+
+y_temporal = df_processed_balanced[target_col].values
+
+print(f"Features shape for temporal sequence creation: {X_temporal_features.shape}")
+print(f"Target shape: {y_temporal.shape}")
+
+
+window_size = 5 
+
+temporal_sequences_list = []
+
+if len(X_temporal_features) >= window_size:
+    temporal_sequences_list = [X_temporal_features[i:i+window_size] for i in range(len(X_temporal_features) - window_size + 1)]
+
+if not temporal_sequences_list:
+    print("Error: Not enough samples in the data to create temporal sequences with window size", window_size)
+    exit() 
+
+temporal_sequences_np = np.array(temporal_sequences_list)
+
+print(f"\n Created temporal sequences with shape: {temporal_sequences_np.shape}")
+
+num_temporal_samples = temporal_sequences_np.shape[0]
+X_aligned = X_temporal_features[:num_temporal_samples] 
+y_aligned = y_temporal[:num_temporal_samples] 
+
+
+
+print(f"Aligned original features shape (for graph branch): {X_aligned.shape}")
+print(f"Aligned targets shape: {y_aligned.shape}")
+
+
+temporal_sequences_tensor = torch.tensor(temporal_sequences_np, dtype=torch.float)
+aligned_features_tensor = torch.tensor(X_aligned, dtype=torch.float)
+aligned_targets_tensor = torch.tensor(y_aligned, dtype=torch.float) 
+
+temp_dataset = TensorDataset(temporal_sequences_tensor)
+batch_size = 64 
+dataloader = DataLoader(temp_dataset, batch_size=batch_size, shuffle=False) 
+
+class PositionalEncoding(nn.Module):
+    """Adds learned positional encoding to input sequences."""
+    def __init__(self, feature_dim, seq_len):
+        super(PositionalEncoding, self).__init__()
+        
+        self.encoding = nn.Parameter(torch.randn(1, seq_len, feature_dim))
+
+    def forward(self, x):
+        
+        return x + self.encoding.expand(x.size(0), -1, -1)
+
+
+class ScaledDotProductAttention(nn.Module):
+    """Computes scaled dot-product attention over the time dimension of LSTM output."""
+    def __init__(self, feature_dim): 
+        super(ScaledDotProductAttention, self).__init__()
+        self.scale_factor = torch.sqrt(torch.tensor(feature_dim, dtype=torch.float))
+
+    def forward(self, lstm_out):
+       
+        scores = torch.matmul(lstm_out, lstm_out.transpose(1, 2)) / self.scale_factor.to(lstm_out.device) 
+
+       
+
+      
+
+        attn_weights = F.softmax(scores, dim=-1) 
+      
+        weighted_output = torch.matmul(attn_weights, lstm_out)
+
+        aggregated_representation = torch.sum(weighted_output, dim=1)
+
+        return aggregated_representation
+
+
+class BayesianDropout(nn.Module):
+    """Applies dropout during inference for uncertainty estimation (if model.training=True)."""
+    def __init__(self, dropout_prob):
+        super(BayesianDropout, self).__init__()
+        self.dropout_prob = dropout_prob
+
+    def forward(self, x):
+       
+        return F.dropout(x, p=self.dropout_prob, training=self.training)
+
+
+
+class TimeAttentionBiLSTM(nn.Module):
+    def __init__(self, input_dim, hidden_dim, num_layers=3, seq_len=5, dropout=0.4): # Increased dropout
+        super(TimeAttentionBiLSTM, self).__init__()
+        self.hidden_dim = hidden_dim
+        self.seq_len = seq_len
+        self.positional_encoding = PositionalEncoding(input_dim, seq_len)
+
+
+        lstm_dropout = dropout if num_layers > 1 else 0
+        self.bilstm = nn.LSTM(input_dim, hidden_dim, num_layers=num_layers, batch_first=True, bidirectional=True, dropout=lstm_dropout)
+
+    
+        self.lstm_norm = nn.LayerNorm(hidden_dim * 2)
+
+        self.attention = ScaledDotProductAttention(hidden_dim * 2)
+
+        self.dropout = BayesianDropout(dropout) 
+
+    def forward(self, x):
+       
+        if x.size(1) != self.seq_len:
+             raise ValueError(f"Input sequence length mismatch. Expected {self.seq_len}, got {x.size(1)}")
+
+        x = self.positional_encoding(x)  
+
+     
+        lstm_out, _ = self.bilstm(x)  
+       
+        lstm_out = self.lstm_norm(lstm_out)
+       
+        weighted_representation = self.attention(lstm_out)  
+       
+        weighted_representation = self.dropout(weighted_representation)
+
+
+        return weighted_representation
+
+temporal_input_dim = X_temporal_features.shape[1] 
+temporal_hidden_dim = 128 
+temporal_num_layers = 3
+window_size = 5 
+
+model_time = TimeAttentionBiLSTM(input_dim=temporal_input_dim,
+                                 hidden_dim=temporal_hidden_dim,
+                                 num_layers=temporal_num_layers,
+                                 seq_len=window_size,
+                                 dropout=0.4).to(device) 
+print("\n Initialized Optimized TimeAttentionBiLSTM:", model_time)
+
+
+
+print("\nProcessing sequences to generate temporal representations ")
+model_time.eval() 
+all_temporal_aggregated_repr = [] 
+
+with torch.no_grad(): 
+    for batch in dataloader:
+        batch_seq = batch[0].to(device) 
+        weighted_repr = model_time(batch_seq) 
+        all_temporal_aggregated_repr.append(weighted_repr.cpu().numpy()) 
+
+
+all_temporal_representations_aggregated = np.concatenate(all_temporal_aggregated_repr, axis=0)
+
+print(f"\n Generated Temporal Aggregated Representations with shape: {all_temporal_representations_aggregated.shape}")
+
+
+
+output_filename = "temporal_aggregated_repr.npy"
+np.save(output_filename, all_temporal_representations_aggregated)
+print(f" Saved Temporal Aggregated Representations to '{output_filename}'")
+
+
+np.save('aligned_features.npy', X_aligned) 
+np.save('aligned_targets.npy', y_aligned) 
+print(" Saved aligned features to 'aligned_features.npy'")
+print(" Saved aligned targets to 'aligned_targets.npy'")
+
+
+print("\nVisualizing temporal representation influence (using a processed sample)...")
+
+if all_temporal_representations_aggregated.shape[0] > 0:
+    plt.figure(figsize=(8, 4))
+    
+    plt.plot(all_temporal_representations_aggregated[0], marker="o", linestyle="-", markersize=4)
+    plt.title("Temporal Representation Magnitude (First Sample), fontsize=14")
+    plt.xlabel("Feature Dimension, fontsize=12")
+    plt.ylabel("Magnitude, fontsize=12")
+    plt.grid(True)
+    plt.show()
+else:
+    print("No temporal representations generated to visualize.")
+
