@@ -61,10 +61,6 @@ class OptimizedGAT(nn.Module):
         self.bn2 = nn.BatchNorm1d(hidden_channels * (heads//2)) 
 
        
-        self.conv3 = GATConv(hidden_channels * (heads//2), hidden_channels, heads=heads//4 if heads > 4 else 1, dropout=dropout) # More layers
-        self.bn3 = nn.BatchNorm1d(hidden_channels * (heads//4 if heads > 4 else 1)) # Batch Norm
-
-        self.conv4 = GATConv(hidden_channels * (heads//4 if heads > 4 else 1), out_channels, heads=1, concat=False, dropout=dropout)
 
 
     def forward(self, data):
@@ -79,15 +75,9 @@ class OptimizedGAT(nn.Module):
         x = F.dropout(x, p=self.dropout, training=self.training)
         x = self.conv2(x, edge_index)
         x = self.bn2(x)
-        x = F.elu(x)
+        x = F.elu((x, edge_index))
 
-        x = F.dropout(x, p=self.dropout, training=self.training)
-        x = self.conv3(x, edge_index)
-        x = self.bn3(x)
-        x = F.elu(x)
 
-        x = F.dropout(x, p=self.dropout, training=self.training)
-        x = self.conv4(x, edge_index) # Final layer output without activation here
 
         return x
 
