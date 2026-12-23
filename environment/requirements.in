@@ -1,0 +1,15 @@
+# Direct dependencies, fixed to the versions used for the Gate 2 tests and the Gate 3 pilot.
+# PyTorch Geometric is not listed because the project does not use it: the graph layer is in cvd/models/framingham.py.
+numpy==2.5.5
+pandas==3.1.2
+scipy==1.18.1
+scikit-learn==1.10.0
+imbalanced-learn==0.14.2
+torch==2.16.0
+joblib==1.6.0
+threadpoolctl==3.8.0
+matplotlib==3.11.2
+pyyaml==6.0.5
+statsmodels==0.15.0
+pytest==9.2.0
+pytest-xdist==3.9.0

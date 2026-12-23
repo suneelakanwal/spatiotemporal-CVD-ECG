@@ -1,0 +1,103 @@
+{
+ "teaching_rows": 11627,
+ "teaching_participants": 4434,
+ "first_examination": 4434,
+ "with_CHD_at_baseline": 194,
+ "without_CHD_at_baseline": 4240,
+ "our_rows": 4240,
+ "same_order": true,
+ "teaching_profiles_unique": true,
+ "our_patients_found_with_all_15_values_equal": 4240,
+ "teaching_patients_matched": 4240,
+ "missing_values_by_column_equal": {
+  "male": true,
+  "age": true,
+  "education": true,
+  "currentSmoker": true,
+  "cigsPerDay": true,
+  "BPMeds": true,
+  "prevalentStroke": true,
+  "prevalentHyp": true,
+  "diabetes": true,
+  "totChol": true,
+  "sysBP": true,
+  "diaBP": true,
+  "BMI": true,
+  "heartRate": true,
+  "glucose": true
+ },
+ "outcome_agreement": {
+  "ANYCHD within 3650 days": {
+   "events": 379,
+   "disagreements": 265
+  },
+  "ANYCHD within 3652 days": {
+   "events": 379,
+   "disagreements": 265
+  },
+  "ANYCHD within 3653 days": {
+   "events": 379,
+   "disagreements": 265
+  },
+  "MI_FCHD within 3650 days": {
+   "events": 191,
+   "disagreements": 453
+  },
+  "MI_FCHD within 3652 days": {
+   "events": 191,
+   "disagreements": 453
+  },
+  "MI_FCHD within 3653 days": {
+   "events": 191,
+   "disagreements": 453
+  },
+  "HOSPMI within 3650 days": {
+   "events": 116,
+   "disagreements": 528
+  },
+  "HOSPMI within 3652 days": {
+   "events": 116,
+   "disagreements": 528
+  },
+  "HOSPMI within 3653 days": {
+   "events": 116,
+   "disagreements": 528
+  },
+  "CVD within 3650 days": {
+   "events": 394,
+   "disagreements": 370
+  },
+  "CVD within 3652 days": {
+   "events": 394,
+   "disagreements": 370
+  },
+  "CVD within 3653 days": {
+   "events": 394,
+   "disagreements": 370
+  }
+ },
+ "label_equals_TIMECHD_below_cutoff_ignoring_ANYCHD": {
+  "3600": 13,
+  "3640": 3,
+  "3645": 2,
+  "3650": 0,
+  "3652": 0,
+  "3653": 0,
+  "3660": 3,
+  "3700": 12
+ },
+ "largest_TIMECHD_with_label_1": 3647.0,
+ "smallest_TIMECHD_with_label_0": 3655.0,
+ "patients_labelled_1": {
+  "total": 644,
+  "CHD event within the period": 379,
+  "no CHD, follow-up ended by death": 249,
+  "of those, with a stroke": 39,
+  "no CHD, follow-up ended without death": 16
+ },
+ "patients_labelled_0": {
+  "total": 3596,
+  "CHD event later than the period": 667,
+  "no CHD recorded": 2929
+ }
+}
