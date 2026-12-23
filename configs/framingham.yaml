@@ -1,0 +1,63 @@
+# Framingham 10-year CHD risk: leakage-controlled experiment.
+# Every choice here is fixed before results are seen. A changed setting needs a new output folder.
+dataset:
+  target: TenYearCHD
+  binary: [male, currentSmoker, BPMeds, prevalentStroke, prevalentHyp, diabetes]
+  ordinal: [education]
+  continuous: [age, cigsPerDay, totChol, sysBP, diaBP, BMI, heartRate, glucose]
+  # The run stops if the file differs from these known properties of the cohort file.
+  expected:
+    rows: 4240
+    events: 644
+    missing: {glucose: 388, education: 105, BPMeds: 53, totChol: 50, cigsPerDay: 29, BMI: 19, heartRate: 1}
+    means: {age: 49.580189, sysBP: 132.354599, BMI: 25.800801, glucose: 81.963655}
+
+evaluation:
+  seeds: [0, 1, 2, 3, 4]      # each seed gives a new stratified partition and new initial weights
+  outer_folds: 5
+  inner_val_fraction: 0.2     # taken from the outer-training patients only
+  primary_metric: auroc
+  bootstrap: 2000
+  # Comparisons named in advance; Holm correction is applied across this list.
+  comparisons:
+    - [fusion_gate, logreg]
+    - [fusion_gate, mlp]
+    - [fusion_gate, gat]
+    - [fusion_gate, fusion_fixed]
+    - [fusion_scalar, fusion_fixed]
+    - [fusion_concat, fusion_fixed]
+    - [bilstm_t5, bilstm_t1]
+
+network:
+  hidden: 32
+  heads: 4
+  dropout: 0.3
+  lr: 0.003
+  max_epochs: 300
+  patience: 30
+
+# kind: sklearn estimator or network. imbalance: none | class_weight | smote (training rows only).
+# grid: tried on the inner validation split; the best validation AUROC is kept.
+models:
+  # baselines
+  logreg:        {kind: logreg, imbalance: class_weight, grid: {C: [0.001, 0.01, 0.1, 1.0, 10.0]}}
+  random_forest: {kind: random_forest, imbalance: class_weight, grid: {min_samples_leaf: [5, 20, 50]}}
+  grad_boosting: {kind: grad_boosting, imbalance: class_weight, grid: {learning_rate: [0.02, 0.05, 0.1], max_leaf_nodes: [4, 15]}}
+  # single encoders
+  mlp:           {kind: network, encoder: mlp, imbalance: class_weight, grid: {weight_decay: [0.0001, 0.01]}}
+  gat:           {kind: network, graph: true, imbalance: class_weight, grid: {k: [5, 10, 20], weight_decay: [0.0001, 0.01]}}
+  # fusion study: identical encoders and head, only the fusion rule changes
+  fusion_concat: {kind: network, encoder: mlp, graph: true, fusion: concat, imbalance: class_weight, grid: {k: [5, 10, 20], weight_decay: [0.0001, 0.01]}}
+  fusion_fixed:  {kind: network, encoder: mlp, graph: true, fusion: fixed, imbalance: class_weight, grid: {k: [5, 10, 20], weight_decay: [0.0001, 0.01]}}
+  fusion_scalar: {kind: network, encoder: mlp, graph: true, fusion: scalar, imbalance: class_weight, grid: {k: [5, 10, 20], weight_decay: [0.0001, 0.01]}}
+  fusion_gate:   {kind: network, encoder: mlp, graph: true, fusion: gate, imbalance: class_weight, grid: {k: [5, 10, 20], weight_decay: [0.0001, 0.01]}}
+  # Repeating one static record T times. These are copies, NOT observations over time.
+  bilstm_t1:     {kind: network, encoder: bilstm, repeats: 1, imbalance: class_weight, grid: {weight_decay: [0.0001, 0.01]}}
+  bilstm_t3:     {kind: network, encoder: bilstm, repeats: 3, imbalance: class_weight, grid: {weight_decay: [0.0001, 0.01]}}
+  bilstm_t5:     {kind: network, encoder: bilstm, repeats: 5, imbalance: class_weight, grid: {weight_decay: [0.0001, 0.01]}}
+  bilstm_t10:    {kind: network, encoder: bilstm, repeats: 10, imbalance: class_weight, grid: {weight_decay: [0.0001, 0.01]}}
+  # class-imbalance study
+  logreg_none:   {kind: logreg, imbalance: none, grid: {C: [0.001, 0.01, 0.1, 1.0, 10.0]}}
+  logreg_smote:  {kind: logreg, imbalance: smote, grid: {C: [0.001, 0.01, 0.1, 1.0, 10.0]}}
+  mlp_none:      {kind: network, encoder: mlp, imbalance: none, grid: {weight_decay: [0.0001, 0.01]}}
+  mlp_smote:     {kind: network, encoder: mlp, imbalance: smote, grid: {weight_decay: [0.0001, 0.01]}}
