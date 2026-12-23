@@ -11,7 +11,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 
 SIZE = (8, 6)
-BLUE, INK, MUTED, GRID = "#2a78d6", "#0b0b0b", "#52514e", "#e1e0d9"
+BLUE, ORANGE, INK, MUTED, GRID = "#257de0", "#f47230", "#0b0b0b", "#52514e", "#e1e0d9"
 plt.rcParams.update({
     "figure.figsize": SIZE, "font.family": "DejaVu Sans", "font.size": 18, "axes.labelsize": 18,
     "xtick.labelsize": 16, "ytick.labelsize": 16, "text.color": INK, "axes.labelcolor": INK,

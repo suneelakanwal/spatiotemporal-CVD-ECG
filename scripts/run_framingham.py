@@ -1,6 +1,10 @@
-"""Run or resume the Framingham experiment, then build its tables from the saved predictions.
+"""Framingham experiment (design version 2). Finished work is skipped when a command is repeated.
 
-    python scripts/run_framingham.py --data framingham.csv --out results/framingham
+    python scripts/run_framingham.py pilot --data framingham.csv --out results/framingham_pilot
+    python scripts/run_framingham.py final --data framingham.csv --out results/framingham_v2 --lock configs/framingham.lock.json
+
+pilot  inner cross-validation only; outer test folds are never scored
+final  needs a frozen protocol; completes ALL model selection before scoring any test fold
 """
 import argparse
 import json
@@ -11,40 +15,61 @@ from pathlib import Path
 import yaml
 from joblib import Parallel, delayed
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from cvd.data.framingham import load  # noqa: E402
-from cvd.evaluation.framingham import report  # noqa: E402
-from cvd.training.framingham import run_one  # noqa: E402
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from cvd import protocol  # noqa: E402
+from cvd.data.framingham import load, outer_split  # noqa: E402
+from cvd.evaluation.framingham import pilot_report, report  # noqa: E402
+from cvd.training.framingham import GRAPH_MODEL, freeze_selections, run_test, select, write_json  # noqa: E402
+
+
+def run_all(tasks, jobs, label):
+    t0, states = time.time(), []
+    for i, s in enumerate(Parallel(jobs, return_as="generator")(tasks), 1):
+        states.append(s)
+        if i % 10 == 0 or i == len(tasks):
+            print(f"{label}: {i}/{len(tasks)}, {time.time() - t0:.0f}s", flush=True)
+    print(f"{label}: {states.count('ran')} ran, {states.count('skipped')} already finished", flush=True)
 
 
 def main():
-    ap = argparse.ArgumentParser()
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("stage", choices=["pilot", "final"])
     ap.add_argument("--data", required=True)
     ap.add_argument("--out", required=True)
-    ap.add_argument("--config", default=str(Path(__file__).resolve().parents[1] / "configs/framingham.yaml"))
-    ap.add_argument("--models", nargs="+", help="default: all in the config")
-    ap.add_argument("--seeds", nargs="+", type=int, help="default: all in the config")
+    ap.add_argument("--lock")
+    ap.add_argument("--config", default=str(ROOT / "configs/framingham.yaml"))
     ap.add_argument("--jobs", type=int, default=-1, help="parallel runs; -1 uses every CPU core")
     a = ap.parse_args()
     cfg = yaml.safe_load(open(a.config))
-    models, seeds = a.models or list(cfg["models"]), a.seeds or cfg["evaluation"]["seeds"]
+    if a.stage == "final":
+        protocol.require_frozen(cfg, a.lock)
     X, y, info = load(a.data, cfg["dataset"])
-    print(json.dumps(info, indent=2))
-    out = Path(a.out)
+    print(json.dumps(info))
+    ev, out = cfg["evaluation"], Path(a.out)
+    plan = cfg["pilot"] if a.stage == "pilot" else {
+        "models": list(cfg["models"]), "seeds": ev["seeds"], "folds": list(range(ev["outer_folds"]))}
     out.mkdir(parents=True, exist_ok=True)
+    if (out / "stage.json").exists() and json.loads((out / "stage.json").read_text())["stage"] != a.stage:
+        raise SystemExit("pilot and final runs need separate output folders")
+    write_json(out / "stage.json", {"stage": a.stage, "config_sha256": protocol.sha(cfg), "data": info})
     (out / "config.yaml").write_text(yaml.safe_dump(cfg, sort_keys=False))
-    (out / "data_info.json").write_text(json.dumps(info, indent=2))
-    # Seed by seed, so an interrupted session still leaves complete seeds behind.
-    todo = [(m, s, f) for s in seeds for m in models for f in range(cfg["evaluation"]["outer_folds"])]
-    t0, ran = time.time(), 0
-    results = Parallel(n_jobs=a.jobs, return_as="generator")(
-        delayed(run_one)(cfg, m, s, f, X, y, info, a.out) for m, s, f in todo)
-    for i, ((m, s, f), state) in enumerate(zip(todo, results), 1):
-        ran += state == "ran"
-        if i % 10 == 0 or i == len(todo):
-            print(f"{i}/{len(todo)} done, last {m} seed {s} fold {f}, {time.time() - t0:.0f}s", flush=True)
-    print(f"{ran} new runs, {len(todo) - ran} already finished\n")
-    report(cfg, a.out, seeds, models)
+
+    jobs = [(m, s, f) for s in plan["seeds"] for f in plan["folds"] for m in plan["models"]]
+
+    def selection(m, s, f):
+        train, _ = outer_split(y, s, f, ev["outer_folds"])
+        return delayed(select)(cfg, m, s, f, X.iloc[train], y[train], info["sha256"], a.out)  # test rows are not passed
+
+    # The graph is chosen first because the fusion models reuse it.
+    run_all([selection(*j) for j in jobs if j[0] == GRAPH_MODEL], a.jobs, "graph selection")
+    run_all([selection(*j) for j in jobs if j[0] != GRAPH_MODEL], a.jobs, "model selection")
+    if a.stage == "pilot":
+        print(pilot_report(cfg, out, plan["models"], plan["seeds"], plan["folds"]).round(4).to_string(index=False))
+        return
+    freeze_selections(out, jobs)
+    run_all([delayed(run_test)(cfg, *j, X, y, info, a.out, a.lock) for j in jobs], a.jobs, "test folds")
+    report(cfg, out, plan["models"], plan["seeds"])
     print((out / "tables/report.md").read_text())
 
 

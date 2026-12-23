@@ -175,6 +175,7 @@ cython_debug/
 
 # Data, credentials and confidential material never belong in this public repository
 *.csv
+!docs/*.csv
 kaggle.json
 audit/
 results/framingham*/

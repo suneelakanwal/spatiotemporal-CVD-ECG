@@ -1,19 +1,19 @@
 # Framingham experiment: revised design (version 2)
 
-**Gate 1, for review.** Version 1 is in the git history. The code in `cvd/` still implements version 1 and will be updated at Gate 2, after approval.
+**Status:** Gate 1 approved with refinements, which are included here. Gate 2 (implementation and synthetic tests) is ready for review: see `GATE2_TEST_REPORT.md`. **No version 2 model has been trained on the cohort.**
 
-No result from the cohort has been examined. A version 1 run was stopped at 105 of 425 runs. Its scores were never opened, and nothing here is based on them.
+A version 1 run was stopped at 105 of 425 runs. It is archived as superseded, was never scored, and is excluded from all new results. The audit trail is `superseded/framingham_v1_manifest.json`.
 
 ## 1. Research questions
 
-| # | Question | Answered by |
-|---|---|---|
-| Q1 | Does the patient graph improve on the patient's own features? | scalar gate vs MLP |
-| Q2 | If so, is it because the neighbours are *similar*? | scalar gate vs the same model with random neighbours |
-| Q3 | Does a learned gate improve on fixed weights? | scalar gate vs fixed (1, 1) |
-| Q4 | Is the added complexity worthwhile? | scalar gate vs logistic regression |
+| # | Question | Comparison (AUROC) | Role |
+|---|---|---|---|
+| Q1 | Does the patient graph improve on the patient's own features? | scalar gate vs MLP | **Primary** |
+| Q2 | If so, is it because the neighbours are *similar*? | scalar gate vs the same model with random neighbours | Secondary |
+| Q3 | Does a learned gate improve on fixed weights? | scalar gate vs fixed (1, 1) | Secondary |
+| Q4 | Does the full model improve on a simple one? | scalar gate vs logistic regression | Secondary |
 
-These four are the confirmatory comparisons. All others are exploratory and will be labelled that way.
+All other comparisons are exploratory and labelled that way.
 
 **A prior expectation to state in the paper:** the graph is computed from the same 15 predictors the MLP already sees. It adds no new measurement about a patient. It can only help by smoothing over similar patients, so no gain is a realistic outcome.
 
@@ -23,7 +23,7 @@ These four are the confirmatory comparisons. All others are exploratory and will
 |---|---|---|
 | Euclidean distance on z-scores lets rare binary variables dominate the graph | A prior stroke is worth 13 standard deviations. For all 25 stroke patients, **all 15 nearest neighbours were also stroke patients** | A mixed-type distance becomes the default; z-score Euclidean remains a candidate |
 | One validation split of 679 patients (103 events) is a noisy basis for tuning | small sample | Nested cross-validation |
-| The patient bootstrap is slightly too narrow for comparing models | simulation, section 5 | Corrected interval for comparisons |
+| The patient bootstrap can be too narrow for comparing models | simulation, section 5.4 | Corrected interval for comparisons |
 | No test that *similarity* matters | none in version 1 | Random-neighbour and no-neighbour controls |
 
 ## 3. Dataset (verified on the file)
@@ -67,46 +67,96 @@ Inputs are then z-scored with training means and SDs. There is no feature select
 
 ![Nested evaluation](figures/nested_evaluation.png)
 
-**Outer loop.** Patients are shuffled and divided into 5 folds with equal event rates. This is repeated with 5 seeds. Each patient is tested once per repeat, five times in total. Each fold has 848 test and 3,392 training patients.
+**Outer loop.** 5 stratified folds, repeated with 5 new seeds (101 to 105). Each patient is tested once per repeat. Each fold has 848 test and 3,392 training patients.
 
-**Inner loop.** The 3,392 outer-training patients are divided into 5 inner folds. Within them:
+**Inner loop.** 5 stratified folds within the 3,392 outer-training patients.
 
-1. every candidate setting is scored by mean inner-validation AUROC, with preprocessing refitted in each inner fold;
-2. the best setting is chosen, and networks take the median early-stopping epoch;
-3. calibration and threshold are fitted on that setting's out-of-fold predictions;
-4. the model is refitted on all 3,392 patients;
-5. the 848 test patients are scored once.
+| Step | Data used | Frozen in |
+|---|---|---|
+| 1. Fit imputation, scaling, graph and SMOTE | 4 inner folds, refitted every time | |
+| 2. Score each candidate setting (mean AUROC) | the remaining inner fold | |
+| 3. Choose settings; take the median early-stopping epoch | inner results | `selection.json` |
+| 4. Fit calibration (Platt) and three thresholds | inner out-of-fold predictions of the chosen setting | `selection.json` |
+| 5. **Freeze:** hash every selection of every model | | `selections.json` |
+| 6. Refit on all outer-training patients | 3,392 patients | |
+| 7. Score the outer test fold once | 848 patients | `predictions.csv` |
 
-**Fusion methods are compared, not selected.** The scalar gate is named as the proposed model now. If another method scores better, it is reported as exploratory.
+**How this is enforced**
+- The tuning function receives only outer-training rows. It has no access to test rows.
+- Test scoring refuses to run without a protocol lock that matches the configuration and code exactly.
+- It also refuses if any model's selection is missing or has changed since step 5.
+- The pilot runs steps 1 to 4 only, so test predictions do not exist.
 
-**Cost.** Nested tuning needs about 11,400 model fits instead of about 1,800, or roughly 2.5 hours instead of about 25 minutes on 4 CPU cores.
+The scalar gate is named as the proposed model in advance. If another method scores better, that is an exploratory finding.
+
+**A small remaining optimism:** early stopping and the inner score use the same inner fold, so *inner* scores are slightly optimistic. Outer results are not affected.
 
 ## 5. Statistical method
 
-**Estimate.** AUROC and AUPRC are computed inside each test fold, because scores from separately trained models are not directly comparable. The 5 folds are averaged within a repeat, then the 5 repeats are averaged. The spread between repeats is reported separately, as sensitivity to the split.
+### 5.1 Estimate
 
-**Dependence.** The same patients recur in every repeat, and training sets overlap. The 25 values are not independent experiments. I compared three interval methods on 300 artificial cohorts of this size, with known true values:
+AUROC and AUPRC are computed inside each test fold, because scores from separately trained models are not directly comparable. They are averaged over folds, then over repeats. The spread between repeats is reported separately.
 
-| "95%" interval | Logistic AUROC | Boosting AUROC | Difference between them |
+### 5.2 Nadeau-Bengio correction: assumptions
+
+With J = 25 fold differences, mean *d* and variance *s²*, the interval is
+
+*d* ± *t*(J − 1) × √[(1/J + n_test/n_train) × *s²*], where n_test/n_train = 1/4.
+
+The usual formula has only 1/J. The extra term allows for training sets that share patients.
+
+| Assumption | Does it hold here? |
+|---|---|
+| Any two fold results have the same correlation, equal to the test share (0.2) | **Approximate.** Folds in one repeat have disjoint test sets; folds in different repeats share some test patients |
+| Derived for repeated random splits | Repeated k-fold cross-validation is a later, widely used extension |
+| The score is an average of per-patient losses | **Not exactly.** AUROC averages over pairs of patients. With about 129 cases and 719 controls per fold, it behaves approximately like a patient average |
+| Fold differences are roughly normal | Plausible at this fold size; will be checked |
+| 24 degrees of freedom | Convention, not exact |
+
+No unbiased estimator exists for the variance of k-fold cross-validation, so any such interval is an approximation. That is why I tested it by simulation.
+
+### 5.3 Paired patient bootstrap
+
+Each draw resamples the 4,240 patients. A chosen patient brings **all five** of their out-of-fold predictions, for **both** models. Every fold score is then recalculated. Repeated predictions are therefore never treated as independent, and comparisons stay paired. A test confirms that copying a repeat five times does not narrow the interval.
+
+Resampling duplicates patients, which inflates AUPRC in every draw. Intervals are therefore centred on the estimate.
+
+### 5.4 Investigation of the 91% coverage
+
+Repeated with 1,200 artificial cohorts of 4,240 patients. Values are the share of "95%" intervals that contain the true value.
+
+| Interval | One model (4 cases) | Difference: models that differ | Difference: truly equal models |
 |---|---|---|---|
-| 25 folds treated as independent | 59% | 54% | 63% |
-| Patient bootstrap | **95%** | **93%** | 91% |
-| Nadeau-Bengio correction | 97% | 95% | **95%** |
+| 25 folds as independent | 53–60% | 66% | 54% |
+| Plain patient bootstrap | 90–94% | 92% | **85%** |
+| Bootstrap of each patient's averaged prediction | 90–94% | 85% | 88% |
+| **Patient bootstrap + variance between repeats** | 93–95% | 96% | 92% |
+| **Nadeau-Bengio** | 94–97% | 96% | 95% |
 
-*Share of intervals containing the true value; it should be 95%. Simulation error is about ±1.3 points near 95% and about ±3 points for the first row. Reproduce with `scripts/check_interval_coverage.py`.*
+*600 cohorts per column; simulation error is about ±1 point near 95% and ±1.5 points near 85%. Full table: `interval_coverage.csv`.*
 
-**Method chosen**
+**Findings**
+- The plain bootstrap must not be called a reliable 95% interval. With truly equal models it would declare a false difference about 15% of the time instead of 5%.
+- **Cause:** it keeps every prediction fixed. In cross-validation, each patient also helps to train the models that score other patients. The bootstrap misses that variation, so its intervals are too narrow.
+- Restricting the claim to "the fitted models" does not repair it: coverage for that target was 87–94%. An earlier draft suggested it would.
+- Averaging a patient's five predictions first does not help. It also changes the question, because it evaluates an ensemble of five models.
+- Adding the variance between repeats restores coverage to 92–96%. This adjustment is practical, not derived from theory, and was checked for AUROC only.
+- Nadeau-Bengio was the most reliable for comparisons, at 95–96%.
 
-- **One model's metrics:** patient bootstrap with 2,000 draws. A drawn patient brings all five of their predictions, and the whole estimate is recalculated.
-- **Paired comparisons:** the difference on identical folds, with the Nadeau-Bengio corrected interval, which widens the variance for overlapping training sets. The paired patient bootstrap is reported beside it.
-- **Multiplicity:** the four confirmatory comparisons use 98.75% intervals (Bonferroni).
-- **Claims:** "better" requires the corrected interval to exclude 0. "Practically equivalent" requires it to lie within ±0.02 AUROC. Otherwise the result is *inconclusive*.
+### 5.5 Reporting rules
 
-**Limitations**
-- The bootstrap holds the fitted models fixed, so it misses variation from retraining. This explains the 91%.
-- The Nadeau-Bengio correction is an approximation. It was checked here on two model types, not on graph networks.
-- In the simulation, comparisons had a margin of about ±0.014 at 95%, and would be wider at 98.75%. **Gains below about 0.02 AUROC probably cannot be demonstrated with this cohort.**
-- All results are internal validation on one cohort.
+- **One model, all metrics:** patient bootstrap with the variance between repeats added, called the *adjusted patient bootstrap*.
+- **Comparisons:** Nadeau-Bengio is the main interval, with the adjusted paired bootstrap beside it. If they disagree about direction, the result is called uncertain.
+- **Multiplicity:** the primary comparison uses 95%. The three secondary comparisons use 98.3% intervals (Bonferroni) and Holm-adjusted p-values. Exploratory intervals are unadjusted.
+- **Emphasis:** estimate and interval first. P-values are supporting information.
+- **The 0.02 benchmark** was set in advance to describe the size of an AUROC difference. It is **not** a clinical threshold, and passing it will not be called clinically meaningful.
+
+### 5.6 Limitations
+
+- The adjusted bootstrap was checked for AUROC, not for the other metrics.
+- The simulation used logistic regression and gradient boosting, not graph networks, which would take many hours. Coverage for networks is assumed to be similar, not shown.
+- Differences below about 0.02 may not be detectable with 644 events.
+- This is internal validation on one cohort.
 
 ## 6. Graph specification
 
@@ -162,85 +212,68 @@ Class-weighted loss is used for all main models. Two alternatives, no weighting 
 |---|---|
 | **AUROC** (primary) | ranking quality, independent of threshold and prevalence |
 | AUPRC | focuses on the minority class; chance level is 0.152 |
-| Sensitivity (recall) | share of future CHD cases found |
-| Specificity | share of non-cases correctly cleared |
-| Precision | share of flagged patients who develop CHD |
-| F1 | balance of precision and recall; depends on prevalence |
-| Confusion matrix | actual numbers of errors |
-| Brier score | accuracy of the predicted risk; predicting 15.2% for everyone scores 0.129 |
+| Brier score | accuracy of predicted risk; predicting 15.2% for everyone scores 0.129 |
 | Calibration curve, slope, intercept | whether a predicted 20% risk means 20% |
+| Sensitivity (recall), specificity | share of cases found; share of non-cases cleared |
+| PPV (precision), NPV | reliability of a positive or negative flag at this prevalence |
+| F1, confusion matrix | combined summary; actual numbers of errors |
 
-Accuracy appears only in supplementary tables, because predicting "no CHD" for everyone scores 84.8%. Threshold metrics use the inner-loop threshold and are computed per repeat over the whole cohort, then averaged, with patient-bootstrap intervals.
+**Operating points.** Every threshold comes from inner out-of-fold predictions and is then applied unchanged to the test fold.
+
+| Operating point | Threshold rule | Main result |
+|---|---|---|
+| 80% specificity | highest sensitivity with inner specificity of at least 80% | sensitivity |
+| 80% sensitivity | highest threshold with inner sensitivity of at least 80% | specificity |
+| Youden's J (exploratory) | maximises sensitivity + specificity | both |
+
+The achieved test specificity or sensitivity will be close to 80%, not exactly 80%. Forcing exactly 80% would mean choosing the threshold on test data. Both achieved values are always reported. No operating point is claimed to be the best clinically.
+
+Accuracy appears only in supplementary files, because predicting "no CHD" for everyone scores 84.8%.
 
 ## 10. Experiment matrix
 
-Estimated from fit times measured on artificial data (Intel Xeon 2.1 GHz, 4 cores).
+Times come from version 2 code on a full-size **artificial** cohort (Intel Xeon 2.1 GHz, 4 cores).
 
 | ID | Experiment | Question | Models | Core-seconds per outer fold |
 |---|---|---|---|---|
-| E1 | Baselines | reference, Q4 | 4 | 60 |
-| E2 | Graph-only, choice of graph | does the graph work alone? | 1 | 215 |
-| E3 | Fusion rules | Q1, Q3 | 5 | 725 |
-| E4 | Random and no neighbours | Q2 | 2 | 175 |
-| E5 | Imbalance | weighting vs alternatives | 4 | 15 |
-| E6 | Iterative imputation (logistic regression, scalar gate) | do conclusions depend on imputation? | 2 | 145 |
-| E7 | Bi-LSTM on static copies | original branch, supplement | 2 | 60 |
-| E8 | Robustness, no retraining | stability under worse data | reuses E1, E3 | under 5 |
-| | **Total** | | **20** | **about 1,400** |
+| E1 | Baselines | reference, Q4 | 4 | 70 |
+| E2 | Graph-only, choice of graph | does the graph work alone? | 1 | 290 |
+| E3 | Fusion rules | Q1, Q3 | 5 | 1,100 |
+| E4 | Random and no neighbours | Q2 | 2 | 250 |
+| E5 | Imbalance | weighting vs alternatives | 4 | 35 |
+| E6 | Iterative imputation (logistic regression, scalar gate) | do conclusions depend on imputation? | 2 | 220 |
+| E7 | Bi-LSTM on static copies | supplement, exploratory | 2 | 60 |
+| E8 | Robustness, no retraining | stability under worse data | reuses E1, E3 | small |
+| | Final refits | | | 100 |
+| | **Total** | | **20** | **about 2,100** |
 
-- **Full experiment:** 20 models × 25 folds = 500 evaluations, about 35,000 core-seconds, or **roughly 2.5 hours on 4 cores**. The pilot will replace this estimate.
+- **Full experiment:** 20 models × 25 folds = 500 evaluations, **roughly 3.5 to 4 hours on 4 cores**. The Gate 1 estimate of 2.5 hours was too low.
+- **Pilot (Gate 3):** 6 models on 2 outer folds, **about 10 minutes**, validation results only.
 - **E8:** adds noise of 0.1 and 0.25 SD to continuous predictors, removes 10%, 20% and 30% of test values at random, and scores patients with complete records separately.
-- **Pilot (Gate 3):** 6 models (logistic regression, gradient boosting, MLP, graph-only, fixed fusion, scalar gate) on 2 outer folds, about 5 minutes. **It reports inner-validation results only.** Test scores stay unopened, because changing the design after seeing them would leak.
 
-## 11. Leakage-prevention checklist
+## 11. Leakage, reproducibility and testing checklists
 
-"Tested" means an automated test exists for version 1. All of them must pass again on version 2.
+See `GATE2_TEST_REPORT.md`, which lists each safeguard with the automated test that checks it.
 
-| Safeguard | Status |
-|---|---|
-| Outer partitions never overlap; each patient tested once per repeat | tested |
-| Altered test features and swapped test labels leave tuning and threshold unchanged | tested |
-| Graph neighbours are training patients only, including with duplicate patients | tested |
-| A held-out prediction is unaffected by other held-out patients | tested |
-| SMOTE changes training rows only, with valid categories | tested |
-| Random labels give AUROC near 0.5 | tested |
-| Wrong file, missing labels or wrong columns stop the run | tested |
-| Preprocessing refitted in every inner fold | Gate 2 |
-| Distance scaling fitted on training patients only | Gate 2 |
-| Calibration, threshold and epoch from inner predictions only | Gate 2 |
-| Permuting neighbours changes the prediction (graph reaches the classifier) | Gate 2 |
-| Pilot cannot display test scores | Gate 2 |
+## 12. Bi-LSTM
 
-## 12. Reproducibility and testing checklist
-
-| Item | Status |
-|---|---|
-| Original `src/` unchanged | done |
-| Same seed gives identical predictions | tested |
-| Interrupted runs resume; mixed configurations or data are refused | tested |
-| Saved per run: configuration and data hashes, seed, split, predictions, checkpoint, preprocessing, history, package versions | done |
-| Hardware and code version saved per run | Gate 2 |
-| Forward pass, output shape and non-zero gradients in every parameter group, for every model | Gate 2 |
-| Each network can overfit a small sample | Gate 2 |
-| Recovery of a planted graph effect on synthetic data, and no gain when none is planted | Gate 2 |
-| Full nested pipeline on synthetic data | Gate 2 |
-| Tables and figures built from saved predictions only | tables done, figures Gate 2 |
+The Bi-LSTM is a supplementary, exploratory comparison. **Copies of one static record are not a temporal sequence.** It cannot support any claim about learning disease progression. With one copy, its recurrent and attention weights have no effect, which the tests confirm.
 
 ## 13. What the paper may claim
 
-- **Cross-sectional data:** each patient was measured once. The Bi-LSTM is an architectural comparison on a static record. It does not learn disease progression and is not part of the central claim.
+- **Cross-sectional data:** each patient was measured once. The Bi-LSTM is an architectural comparison on a static record. It is not part of the central claim.
 - **Association, not cause:** SHAP values and attention weights describe the model, not clinical causes.
 - **Graph benefit:** claimed only if Q1 **and** Q2 are both supported.
 - **Generalisation:** no claim beyond this cohort without external validation.
 
-## 14. Decisions needed
+## 14. Decisions taken at Gate 1
 
-| # | Decision | Recommendation |
-|---|---|---|
-| D1 | Smallest AUROC difference that matters | 0.02, close to what this cohort can resolve |
-| D2 | Decision threshold | maximise sensitivity + specificity; the alternative is to fix sensitivity at 80%, which suits screening |
-| D3 | The four confirmatory comparisons (section 1) | accept |
-| D4 | Meaning of "original feature-only architecture" | the Bi-LSTM on a repeated record, in the supplement only |
-| D5 | Nested cross-validation at about 2.5 hours | accept |
-| D6 | Pilot shows inner-validation results only | accept |
-| D7 | The 105 unopened version 1 runs | delete them; the final run uses new seeds either way |
+| # | Decision |
+|---|---|
+| D1 | 0.02 AUROC is a benchmark for interpretation only |
+| D2 | Fixed-specificity and fixed-sensitivity operating points; Youden exploratory; all thresholds from inner folds |
+| D3 | Scalar gate vs MLP is primary; three secondary comparisons, adjusted |
+| D4 | Bi-LSTM is supplementary and exploratory |
+| D5 | Nested cross-validation, with selections frozen before testing |
+| D6 | The pilot shows validation results only; test folds are locked |
+| D7 | Version 1 runs are archived, labelled superseded and excluded |

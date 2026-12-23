@@ -30,11 +30,11 @@ def arrow(ax, a, b, color=MUTED):
 
 def architecture(out):
     fig, ax = canvas()
-    box(ax, 0.2, 4.95, 3.5, 0.85, "Similar training\npatients (k)")
+    box(ax, 0.2, 4.95, 3.5, 0.85, "k similar training\npatients: 15 predictors")
     box(ax, 4.3, 4.95, 3.5, 0.85, "This patient\n15 predictors")
     box(ax, 0.2, 3.35, 3.5, 0.95, "Graph encoder\nGAT, 2 layers", TINT)
     box(ax, 4.3, 3.35, 3.5, 0.95, "Feature encoder\nMLP, 2 layers", TINT)
-    box(ax, 1.0, 1.75, 6.0, 0.95, "Fusion: gate weights per patient\nz = a g + (1 - a) x", TINT, edge=BLUE)
+    box(ax, 1.0, 1.75, 6.0, 0.95, "Scalar gate: one weight a per patient\nz = a g + (1 - a) x", TINT, edge=BLUE)
     box(ax, 0.2, 0.3, 3.5, 0.85, "Linear classifier")
     box(ax, 4.3, 0.3, 3.5, 0.85, "Calibrated\n10-year CHD risk")
     arrow(ax, (1.95, 4.95), (1.95, 4.3))
@@ -61,7 +61,7 @@ def evaluation(out):
     for i in range(5):
         box(ax, 0.2 + i * 1.216, 2.6, 1.216, 0.7, "Valid." if i == 1 else "Train", TINT if i == 1 else PLAIN)
     arrow(ax, (3.24, 4.6), (3.24, 3.87))
-    box(ax, 0.2, 0.3, 3.7, 1.55, "Choose settings,\nepochs, calibration\nand threshold")
+    box(ax, 0.2, 0.3, 3.7, 1.55, "Choose and FREEZE\nsettings, epochs,\ncalibration, thresholds")
     box(ax, 4.5, 0.3, 3.3, 1.55, "Refit on all outer\ntraining patients,\nscore test once")
     arrow(ax, (2.05, 2.6), (2.05, 1.85))
     arrow(ax, (3.9, 1.07), (4.5, 1.07))

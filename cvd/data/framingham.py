@@ -1,15 +1,12 @@
-"""Framingham loading, partitioning and training-only preprocessing."""
+"""Framingham loading, partitioning, training-only preprocessing and test-time perturbations."""
 import hashlib
 
 import numpy as np
 import pandas as pd
 from imblearn.over_sampling import SMOTENC
-from sklearn.base import BaseEstimator, TransformerMixin
-from sklearn.compose import ColumnTransformer
-from sklearn.impute import SimpleImputer
-from sklearn.model_selection import StratifiedKFold, train_test_split
-from sklearn.pipeline import make_pipeline
-from sklearn.preprocessing import StandardScaler
+from sklearn.experimental import enable_iterative_imputer  # noqa: F401
+from sklearn.impute import IterativeImputer
+from sklearn.model_selection import StratifiedKFold
 
 
 def feature_names(ds):
@@ -52,42 +49,85 @@ def load(path, ds):
     return df[cols].astype(float), df[target].to_numpy(int), info
 
 
-def split(y, seed, fold, n_folds, val_fraction):
-    """Row indices for inner-training, inner-validation and outer-test patients."""
-    skf = StratifiedKFold(n_folds, shuffle=True, random_state=seed)
-    outer_train, test = list(skf.split(np.zeros(len(y)), y))[fold]
-    train, val = train_test_split(outer_train, test_size=val_fraction,
-                                  stratify=y[outer_train], random_state=seed * 100 + fold)
-    parts = {"train": np.sort(train), "val": np.sort(val), "test": np.sort(test)}
-    if sum(map(len, parts.values())) != len(y) or len(np.unique(np.concatenate(list(parts.values())))) != len(y):
+def outer_split(y, seed, fold, n_folds):
+    """Row indices (training, test) of one outer fold."""
+    train, test = list(StratifiedKFold(n_folds, shuffle=True, random_state=seed).split(np.zeros(len(y)), y))[fold]
+    if set(train) & set(test) or len(train) + len(test) != len(y):
         raise RuntimeError("partitions overlap or do not cover the cohort")
-    return parts
+    return train, test
 
 
-class SmokerCigsImputer(BaseEstimator, TransformerMixin):
-    """Fill missing cigsPerDay from the median of patients with the same smoking status.
+class Preprocessor:
+    """Imputation and scaling. Everything is learned in `fit`, which must only receive training patients."""
 
-    In this cohort every missing value belongs to a smoker, while the overall median is 0.
-    """
+    def __init__(self, ds, imputation="simple"):
+        if imputation not in ("simple", "iterative"):
+            raise ValueError(imputation)
+        self.ds, self.imputation = ds, imputation
+        self.cols, self.n_cont = feature_names(ds), len(ds["continuous"])
 
-    def fit(self, X, y=None):
-        self.medians_ = X.groupby("currentSmoker")["cigsPerDay"].median()
+    def fit(self, X):
+        # Every missing cigarette count in this cohort belongs to a smoker, and the overall median is 0,
+        # so the median is taken within smoking status.
+        self.cigs_ = X.groupby("currentSmoker")["cigsPerDay"].median()
+        X = self._cigs(X)
+        self.fill_ = pd.concat([X[self.ds["continuous"]].median(),
+                                X[self.ds["ordinal"] + self.ds["binary"]].mode().iloc[0]])
+        if self.imputation == "iterative":
+            self.iterative_ = IterativeImputer(random_state=0, max_iter=20, tol=1e-2).fit(X[self.cols])
+        self.low_, self.high_ = X[self.cols].min(), X[self.cols].max()
+        F = self.impute(X)
+        self.mean_, self.sd_ = F.mean(), F.std(ddof=0).replace(0, 1)
+        c = F[self.ds["continuous"]]
+        self.q05_, self.q95_ = c.quantile(.05), c.quantile(.95)
         return self
 
+    def _cigs(self, X):
+        return X.assign(cigsPerDay=X["cigsPerDay"].fillna(X["currentSmoker"].map(self.cigs_)))
+
+    def impute(self, X):
+        """Complete values in original units."""
+        X = self._cigs(X)[self.cols]
+        if self.imputation == "iterative":
+            F = pd.DataFrame(self.iterative_.transform(X), columns=self.cols, index=X.index)
+            F = F.clip(self.low_, self.high_, axis=1)
+            d = self.ds["ordinal"] + self.ds["binary"]
+            F[d] = F[d].round()
+            return X.fillna(F)
+        return X.fillna(self.fill_)
+
     def transform(self, X):
-        return X.assign(cigsPerDay=X["cigsPerDay"].fillna(X["currentSmoker"].map(self.medians_)))
+        """Model inputs: z-scores."""
+        return ((self.impute(X) - self.mean_) / self.sd_).to_numpy()
+
+    def similarity_space(self, X, metric):
+        """Coordinates and scikit-learn metric used to find similar patients."""
+        if metric == "euclidean":
+            return self.transform(X), "euclidean"
+        if metric != "gower":
+            raise ValueError(metric)
+        F, c, o, b = self.impute(X), self.ds["continuous"], self.ds["ordinal"], self.ds["binary"]
+        cont = ((F[c] - self.q05_) / (self.q95_ - self.q05_).replace(0, 1)).clip(0, 1)
+        span = (self.high_[o] - self.low_[o]).replace(0, 1)
+        return np.hstack([cont, ((F[o] - self.low_[o]) / span).clip(0, 1), F[b]]) / len(self.cols), "manhattan"
 
 
-def make_preprocessor(ds):
-    """Unfitted. The caller fits it on inner-training rows only."""
-    return make_pipeline(SmokerCigsImputer(), ColumnTransformer([
-        ("continuous", make_pipeline(SimpleImputer(strategy="median"), StandardScaler()), ds["continuous"]),
-        ("discrete", make_pipeline(SimpleImputer(strategy="most_frequent"), StandardScaler()),
-         ds["ordinal"] + ds["binary"]),
-    ]))
+def smote_training_rows(Z, y, ds, seed):
+    """Oversample training rows. Discrete columns only take observed values."""
+    discrete = list(range(len(ds["continuous"]), Z.shape[1]))
+    return SMOTENC(categorical_features=discrete, random_state=seed).fit_resample(Z, y)
 
 
-def smote_training_rows(X, y, ds, seed):
-    """Oversample already-partitioned training rows. Discrete columns only take observed values."""
-    discrete = list(range(len(ds["continuous"]), X.shape[1]))
-    return SMOTENC(categorical_features=discrete, random_state=seed).fit_resample(X, y)
+def perturbations(X_test, sd, cfg, seed):
+    """Degraded copies of the test inputs. `sd` holds training SDs. Identical for every model."""
+    out, cont = {}, list(cfg["dataset"]["continuous"])
+    for j, s in enumerate(cfg["robustness"]["noise_sd"]):
+        rng = np.random.default_rng([seed, 1, j])
+        P = X_test.copy()
+        P[cont] = P[cont] + s * rng.normal(size=(len(P), len(cont))) * sd[cont].to_numpy()
+        P["cigsPerDay"] = P["cigsPerDay"].clip(lower=0).where(P["currentSmoker"] == 1, X_test["cigsPerDay"])
+        out[f"noise_{s}"] = P
+    for j, m in enumerate(cfg["robustness"]["missing_fraction"]):
+        rng = np.random.default_rng([seed, 2, j])
+        out[f"missing_{m}"] = X_test.mask(rng.random(X_test.shape) < m)
+    return out

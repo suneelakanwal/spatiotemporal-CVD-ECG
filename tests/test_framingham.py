@@ -1,5 +1,6 @@
-"""Checks on the pipeline's guarantees, using an artificial file. No result here describes real patients."""
+"""Gate 2 checks, on artificial data only. No result here describes real patients."""
 import copy
+import inspect
 import json
 import subprocess
 import sys
@@ -10,21 +11,31 @@ import pandas as pd
 import pytest
 import torch
 import yaml
-from sklearn.metrics import roc_auc_score
+from sklearn.linear_model import LogisticRegression
+from sklearn.model_selection import StratifiedKFold
+from sklearn.metrics import average_precision_score, roc_auc_score
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+from cvd import protocol  # noqa: E402
 from cvd.data import framingham as data  # noqa: E402
 from cvd.evaluation import framingham as ev  # noqa: E402
 from cvd.graphs.knn import build_neighbours  # noqa: E402
+from cvd.models.framingham import GATLayer, RiskNet  # noqa: E402
 from cvd.training import framingham as tr  # noqa: E402
 
+torch.set_num_threads(1)
 CFG = yaml.safe_load(open(ROOT / "configs/framingham.yaml"))
 FAST = copy.deepcopy(CFG)
 FAST["dataset"]["expected"] = None
-FAST["network"].update(max_epochs=60, patience=10)
-FAST["evaluation"].update(seeds=[0], bootstrap=200)
-DS = FAST["dataset"]
+FAST["network"].update(max_epochs=40, patience=8)
+FAST["evaluation"].update(seeds=[101], inner_folds=3, bootstrap=100)
+for _s in FAST["models"].values():
+    _s["grid"] = {k: v[:1] for k, v in _s["grid"].items()}
+FAST["models"]["gat"]["grid"]["metric"] = ["gower", "euclidean"]
+DS, NET = FAST["dataset"], FAST["network"]
+NETWORKS = [n for n, s in CFG["models"].items() if s["kind"] == "network"]
+GRAPHS = [n for n in NETWORKS if CFG["models"][n].get("graph")]
 
 
 def artificial(n=600, seed=0, signal=1.0):
@@ -33,21 +44,41 @@ def artificial(n=600, seed=0, signal=1.0):
     d["education"] = r.integers(1, 5, n)
     for c in DS["binary"]:
         d[c] = r.integers(0, 2, n)
-    logit = signal * (d.age - 50) / 10 - 1.7
-    d["TenYearCHD"] = (r.random(n) < 1 / (1 + np.exp(-logit))).astype(int)
+    d["cigsPerDay"] = np.where(d.currentSmoker == 1, r.integers(1, 40, n), 0)
+    p = 1 / (1 + np.exp(1.7 - signal * (d.age - 50) / 10))
+    d["TenYearCHD"] = (r.random(n) < p).astype(int)
     d.loc[r.choice(n, n // 10, False), "glucose"] = np.nan
     return d
 
 
-def loaded(tmp_path, **kw):
-    f = tmp_path / "d.csv"
-    artificial(**kw).to_csv(f, index=False)
-    return data.load(f, DS)
+def cohort(tmp, **kw):
+    artificial(**kw).to_csv(tmp / "d.csv", index=False)
+    return data.load(tmp / "d.csv", DS)
 
+
+def do_select(cfg, name, X, y, info, out, seed=101, fold=0):
+    train, _ = data.outer_split(y, seed, fold, 5)
+    if cfg["models"][name].get("graph") == "shared":
+        tr.select(cfg, "gat", seed, fold, X.iloc[train], y[train], info["sha256"], out)
+    return tr.select(cfg, name, seed, fold, X.iloc[train], y[train], info["sha256"], out)
+
+
+def lock_for(cfg, tmp):
+    p = tmp / "lock.json"
+    if not p.exists():
+        protocol.freeze(cfg, "automated test", p)
+    return p
+
+
+def read(out, name, file="selection.json", seed=101, fold=0):
+    p = tr.run_dir(out, name, seed, fold) / file
+    return json.loads(p.read_text()) if file.endswith("json") else pd.read_csv(p)
+
+
+# ------------------------------------------------------------ data and preprocessing
 
 def test_wrong_file_or_missing_labels_stop_the_run(tmp_path):
-    d = artificial()
-    f = tmp_path / "d.csv"
+    d, f = artificial(), tmp_path / "d.csv"
     d.to_csv(f, index=False)
     with pytest.raises(ValueError, match="not the expected"):
         data.load(f, CFG["dataset"])
@@ -59,136 +90,457 @@ def test_wrong_file_or_missing_labels_stop_the_run(tmp_path):
         data.load(f, DS)
 
 
-def test_partitions(tmp_path):
-    _, y, _ = loaded(tmp_path)
+def test_each_patient_is_tested_once_per_repeat(tmp_path):
+    _, y, _ = cohort(tmp_path)
     tested = []
     for fold in range(5):
-        p = data.split(y, 3, fold, 5, 0.2)
-        assert not set(p["train"]) & set(p["val"]) and not set(p["train"]) & set(p["test"])
-        assert not set(p["val"]) & set(p["test"])
-        rates = [y[i].mean() for i in p.values()]
-        assert max(rates) - min(rates) < 0.02
-        tested += list(p["test"])
+        a, b = data.outer_split(y, 101, fold, 5)
+        assert not set(a) & set(b) and abs(y[a].mean() - y[b].mean()) < 0.02
+        tested += list(b)
     assert sorted(tested) == list(range(len(y)))
 
 
-def test_smote_adds_only_plausible_discrete_values(tmp_path):
-    X, y, _ = loaded(tmp_path)
-    Z = data.make_preprocessor(DS).fit_transform(X)
-    A, b = data.smote_training_rows(Z, y, DS, 0)
-    assert (b == 0).sum() == (b == 1).sum() and np.allclose(A[:len(Z)], Z)
-    for j in range(len(DS["continuous"]), Z.shape[1]):
-        assert set(np.unique(A[:, j])) == set(np.unique(Z[:, j]))
+@pytest.mark.parametrize("imputation", ["simple", "iterative"])
+def test_preprocessing_is_learned_from_training_rows_only(tmp_path, imputation):
+    X, _, _ = cohort(tmp_path)
+    p = data.Preprocessor(DS, imputation).fit(X.iloc[:400])
+    before = {k: copy.deepcopy(v) for k, v in vars(p).items() if k.endswith("_") and k != "iterative_"}
+    held = X.iloc[400:]
+    together, alone = p.transform(held), np.vstack([p.transform(held.iloc[[i]]) for i in range(5)])
+    assert np.allclose(together[:5], alone) and np.isfinite(together).all()
+    p.similarity_space(held * 100, "gower")
+    assert all(before[k].equals(getattr(p, k)) for k in before)
+    assert np.allclose(p.transform(X.iloc[:400]).mean(0), 0, atol=1e-9)
 
 
 def test_missing_cigarettes_use_smokers_only(tmp_path):
-    X, _, _ = loaded(tmp_path)
-    X["cigsPerDay"] = np.where(X.currentSmoker == 1, 20.0, 0.0)
-    i = X.index[X.currentSmoker == 1][0]
-    X.loc[i, "cigsPerDay"] = np.nan
-    assert data.SmokerCigsImputer().fit(X).transform(X).loc[i, "cigsPerDay"] == 20
+    X, _, _ = cohort(tmp_path)
+    smokers = X.index[X.currentSmoker == 1]
+    X.loc[smokers[:5], "cigsPerDay"] = np.nan
+    p = data.Preprocessor(DS).fit(X)
+    assert (p.impute(X).loc[smokers[:5], "cigsPerDay"] == X.loc[smokers, "cigsPerDay"].median()).all()
 
 
-def test_graph_neighbours_are_training_patients_and_handle_duplicates():
+def test_smote_keeps_real_rows_and_valid_categories(tmp_path):
+    X, y, _ = cohort(tmp_path)
+    Z = data.Preprocessor(DS).fit(X).transform(X)
+    A, b = data.smote_training_rows(Z, y, DS, 0)
+    assert (b == 0).sum() == (b == 1).sum() and np.allclose(A[:len(Z)], Z)
+    for j in range(len(DS["continuous"]), Z.shape[1]):
+        assert set(np.unique(A[:, j])) <= set(np.unique(Z[:, j]))
+
+
+# ------------------------------------------------------------ graph
+
+def test_mixed_distance_matches_its_definition(tmp_path):
+    X, _, _ = cohort(tmp_path)
+    p = data.Preprocessor(DS).fit(X)
+    S, metric = p.similarity_space(X, "gower")
+    F, total = p.impute(X).iloc[:2], 0
+    for c in DS["continuous"]:
+        v = ((F[c] - p.q05_[c]) / (p.q95_[c] - p.q05_[c])).clip(0, 1)
+        total += abs(v.iloc[0] - v.iloc[1])
+    total += abs(F.education.iloc[0] - F.education.iloc[1]) / 3 + sum(F[c].iloc[0] != F[c].iloc[1] for c in DS["binary"])
+    assert metric == "manhattan" and np.isclose(np.abs(S[0] - S[1]).sum(), total / 15)
+
+
+@pytest.mark.parametrize("mode", ["knn", "random"])
+def test_neighbours_are_training_patients_even_with_duplicates(mode):
     r = np.random.default_rng(0)
-    A = np.repeat(r.normal(size=(20, 3)), 4, axis=0)  # every patient appears four times
-    t = build_neighbours(A, r.normal(size=(15, 3)), 5)
+    A = np.repeat(r.normal(size=(20, 3)), 4, axis=0)
+    t = build_neighbours(A, r.normal(size=(15, 3)), 5, mode=mode)
     assert t.shape == (95, 6) and (t[:, 0] == np.arange(95)).all() and t[:, 1:].max() < 80
     assert all(i not in row[1:] and len(set(row)) == 6 for i, row in enumerate(t))
 
 
-@pytest.mark.parametrize("name", ["gat", "fusion_concat", "fusion_fixed", "fusion_scalar", "fusion_gate"])
-def test_held_out_patients_do_not_affect_each_other(name):
+def test_graph_layer_matches_a_direct_calculation():
     r = np.random.default_rng(0)
-    A, B = r.normal(size=(100, 15)), r.normal(size=(30, 15))
-    m = tr.NetworkRunner(FAST["models"][name], {"k": 5, "weight_decay": 0}, FAST["network"], A, 0)
-    together = m.predict(B)[0]
-    alone = np.concatenate([m.predict(B[i:i + 1])[0] for i in range(len(B))])
-    assert np.allclose(together, alone, atol=1e-5)
-    # Training patients' own outputs do not change when held-out patients are attached.
-    x, nbr, start = m.inputs(B)
-    x0, nbr0, _ = m.inputs(None)
+    x, nbr = torch.tensor(r.normal(size=(30, 6)), dtype=torch.float), torch.tensor(r.integers(0, 30, (30, 5)))
+    layer = GATLayer(6, 8, 4, 0.0)
+    out, att = layer(x, nbr)
+    Wh = layer.W(x).view(30, 4, 8)
+    direct = torch.stack([sum(att[i, j, :, None] * Wh[nbr[i, j]] for j in range(5)) for i in range(30)])
+    assert torch.allclose(out, direct, atol=1e-6) and torch.allclose(att.sum(1), torch.ones(30, 4))
+
+
+def test_graph_construction_cannot_receive_labels():
+    assert set(inspect.signature(build_neighbours).parameters) == {"S_train", "S_held", "k", "metric", "mode", "seed"}
+    assert list(inspect.signature(data.Preprocessor.fit).parameters) == ["self", "X"]
+
+
+# ------------------------------------------------------------ networks
+
+def network(name, n=100, hp=None, seed=0):
+    r = np.random.default_rng(seed)
+    Z = r.normal(size=(n, 15))
+    m = tr.NetworkModel(CFG["models"][name], {"k": 5, "metric": "euclidean", "dropout": 0.0, "weight_decay": 0, **(hp or {})},
+                        CFG["network"], seed, "euclidean")
+    return m, Z, r
+
+
+@pytest.mark.parametrize("name", NETWORKS)
+def test_forward_pass_and_gradients(name):
+    m, Z, _ = network(name)
+    m.build(Z, Z)
+    x, nbr, _ = m._inputs()
+    s, _ = m.model(x, nbr)
+    assert s.shape == (100,) and torch.isfinite(s).all()
+    torch.nn.functional.binary_cross_entropy_with_logits(s, (x[:, 0] > 0).float()).backward()
+    for k, p in m.model.named_parameters():
+        assert p.grad is not None and torch.isfinite(p.grad).all(), k
+        # Structurally unused weights: attention over a single item, and recurrence over a single step.
+        unused = (name == "scalar_gate_none" and ".a_" in k) or (
+            name == "bilstm_t1" and ("weight_hh" in k or "features.att" in k))
+        assert (p.grad.abs().sum() == 0) if unused else (p.grad.abs().sum() > 0), k
+
+
+@pytest.mark.parametrize("name", NETWORKS)
+def test_network_can_overfit_a_small_sample(name):
+    m, Z, r = network(name, 60)
+    y = r.integers(0, 2, 60)
+    m.net = {**CFG["network"], "lr": 0.01}
+    m.fit(Z, y, Z, epochs=400)
+    m.model.eval()
+    x, nbr, _ = m._inputs()
+    assert roc_auc_score(y, m.model(x, nbr)[0].detach()) > 0.95
+
+
+@pytest.mark.parametrize("name", GRAPHS)
+def test_held_out_patients_do_not_affect_anyone_else(name):
+    m, Z, r = network(name)
+    m.build(Z, Z)
+    B = r.normal(size=(30, 15))
+    assert np.allclose(m.score(B, B)[0], np.concatenate([m.score(B[[i]], B[[i]])[0] for i in range(30)]), atol=1e-5)
+    m.model.eval()
+    x, nbr, start = m._inputs(B, B)
+    x0, nbr0, _ = m._inputs()
     with torch.no_grad():
         assert torch.allclose(m.model(x, nbr)[0][:start], m.model(x0, nbr0)[0], atol=1e-5)
 
 
-def test_fusion_rules_start_equal_and_can_learn():
-    r = np.random.default_rng(0)
-    A = r.normal(size=(100, 15))
-    hp = {"k": 5, "weight_decay": 0}
-    y = (A[:, 0] > 0).astype(int)
-    fixed, scalar = (tr.NetworkRunner(FAST["models"][n], hp, FAST["network"], A, 0) for n in ("fusion_fixed", "fusion_scalar"))
-    assert np.allclose(fixed.predict(A)[0], scalar.predict(A)[0], atol=1e-6)
-    scalar.fit(y, A[:30], y[:30], 1.0)
-    assert not np.allclose(scalar.model.fusion.w.detach(), 1.0)
-    gate = tr.NetworkRunner(FAST["models"]["fusion_gate"], hp, FAST["network"], A, 0)
-    assert np.allclose(gate.predict(A)[1].sum(1), 1, atol=1e-6)
+@pytest.mark.parametrize("name", GRAPHS)
+def test_neighbour_information_reaches_the_prediction(name):
+    """Change ONLY the neighbours' values, keeping the patient fixed."""
+    m, Z, r = network(name)
+    m.build(Z, Z)
+    m.model.eval()
+    x, nbr, _ = m._inputs()
+    i, x2 = 0, x.clone()
+    x2[nbr[i, 1:]] += 2.0
+    with torch.no_grad():
+        change = abs(float(m.model(x2, nbr)[0][i] - m.model(x, nbr)[0][i]))
+    assert change < 1e-6 if name == "scalar_gate_none" else change > 1e-3
 
 
-@pytest.mark.parametrize("name", ["logreg_smote", "fusion_gate", "bilstm_t5"])
-def test_test_fold_cannot_influence_the_model(tmp_path, name):
-    """Corrupt the test patients' features and labels: threshold, tuning and weights must not move."""
-    X, y, info = loaded(tmp_path)
-    test = data.split(y, 0, 0, 5, 0.2)["test"]
+def planted(name, seed=0, n=1200, k=5):
+    """The outcome depends only on the neighbours' first predictor. Returns AUROC on new patients."""
+    r = np.random.default_rng(seed)
+    Z = r.normal(size=(n + 400, 15))
+    nbr = np.column_stack([np.arange(n + 400), [r.choice(n, k + 1, False)[:k] for _ in range(n + 400)]])
+    y = (Z[nbr[:, 1:], 0].mean(1) > 0).astype(int)
+    if name == "scalar_gate_none":
+        nbr = nbr[:, :1]
+    s = CFG["models"][name]
+    torch.manual_seed(seed)
+    model = RiskNet(15, CFG["network"], 0.0, s.get("encoder"), bool(s.get("graph")), s.get("fusion"))
+    opt = torch.optim.AdamW(model.parameters(), lr=0.01)
+    x, t = torch.tensor(Z, dtype=torch.float), torch.tensor(y, dtype=torch.float)
+    g = torch.tensor(nbr) if s.get("graph") else None
+    for _ in range(120):
+        opt.zero_grad()
+        out = model(x[:n], None if g is None else g[:n])[0]
+        torch.nn.functional.binary_cross_entropy_with_logits(out, t[:n]).backward()
+        opt.step()
+    model.eval()
+    with torch.no_grad():
+        return roc_auc_score(y[n:], model(x, g)[0][n:])
+
+
+@pytest.mark.parametrize("name", ["gat", "fusion_fixed", "fusion_global", "fusion_concat", "scalar_gate", "feature_gate"])
+def test_planted_graph_signal_is_recovered(name):
+    assert planted(name) > 0.8
+
+
+@pytest.mark.parametrize("name", ["mlp", "scalar_gate_none"])
+def test_planted_graph_signal_is_invisible_without_a_graph(name):
+    assert abs(planted(name) - 0.5) < 0.1
+
+
+def test_fusion_rules_share_starting_weights_and_can_learn():
+    fixed, Z, _ = network("fusion_fixed")
+    fixed.build(Z, Z)
+    for name in ("fusion_global", "fusion_concat", "scalar_gate", "feature_gate"):
+        m, _, _ = network(name)
+        m.build(Z, Z)
+        a, b = fixed.model.state_dict(), m.model.state_dict()
+        assert all(torch.equal(a[k], b[k]) for k in a), name
+        start = [p.clone() for p in m.model.fusion.parameters()]
+        m.fit(Z, (Z[:, 0] > 0).astype(int), Z, epochs=20)
+        assert all(not torch.equal(p, q) for p, q in zip(start, m.model.fusion.parameters())), name
+    w = m.score(Z, Z)[1]
+    assert np.allclose(w.sum(1), 1, atol=1e-6) and w.min() >= 0
+
+
+# ------------------------------------------------------------ leakage in the full procedure
+
+@pytest.mark.parametrize("name", ["logreg_smote", "grad_boosting", "scalar_gate", "scalar_gate_iterative"])
+def test_outer_test_patients_cannot_influence_selection(tmp_path, name):
+    """Corrupt the test patients' features and labels: nothing chosen or fitted may move."""
+    X, y, info = cohort(tmp_path)
+    train, test = data.outer_split(y, 101, 0, 5)
     X2, y2 = X.copy(), y.copy()
     X2.iloc[test] = X2.iloc[test] * 50 + 7
-    pos, neg = test[y[test] == 1], test[y[test] == 0][:(y[test] == 1).sum()]
-    y2[pos], y2[neg] = 0, 1  # swapped labels, same class totals
-    fixed = data.split(y, 0, 0, 5, 0.2)
-    orig = data.split
-    try:
-        data.split = lambda *a, **k: fixed
-        tr.run_one(FAST, name, 0, 0, X, y, info, tmp_path / "a")
-        tr.run_one(FAST, name, 0, 0, X2, y2, info, tmp_path / "b")
-    finally:
-        data.split = orig
-    a, b = (json.loads((tmp_path / q / "runs" / name / "seed0_fold0/run.json").read_text()) for q in "ab")
-    for key in ("threshold", "grid", "chosen", "best_epoch", "platt_slope"):
+    y2[test] = 1 - y2[test]
+    for d, A, b in (("a", X, y), ("b", X2, y2)):
+        for m in ([] if name in ("logreg_smote", "grad_boosting") else ["gat"]) + [name]:
+            tr.select(FAST, m, 101, 0, A.iloc[train], b[train], info["sha256"], tmp_path / d)
+    a, b = (read(tmp_path / d, name) for d in "ab")
+    for key in ("chosen", "epochs", "calibration", "thresholds", "candidates"):
         assert a[key] == b[key], key
 
 
-def test_same_seed_gives_same_predictions_and_resume_is_guarded(tmp_path):
-    X, y, info = loaded(tmp_path)
-    f = "runs/fusion_gate/seed0_fold1/predictions.csv"
+def test_inner_validation_rows_never_reach_fitting(tmp_path, monkeypatch):
+    """Record every row used to fit preprocessing, build graphs and train, and compare with the scored rows."""
+    X, y, info = cohort(tmp_path)
+    train, test = data.outer_split(y, 101, 0, 5)
+    fitted, real = [], tr.prepare
+
+    def spy(cfg, name, hp, X_fit, y_fit, held, seed):
+        fitted.append((set(X_fit.index), set(held[0].index)))
+        return real(cfg, name, hp, X_fit, y_fit, held, seed)
+
+    monkeypatch.setattr(tr, "prepare", spy)
+    do_select(FAST, "scalar_gate", X, y, info, tmp_path)
+    assert len(fitted) == 9  # (2 graph candidates + 1 fusion candidate) x 3 inner folds
+    for fit, held in fitted:
+        assert not fit & held and not (fit | held) & set(test) and fit | held == set(train)
+
+
+@pytest.mark.parametrize("name", ["logreg_smote", "scalar_gate"])
+def test_preprocessing_smote_and_graph_receive_fitting_rows_only(tmp_path, monkeypatch, name):
+    """Watch the learning steps themselves: scaler and imputer, SMOTE, and the graph's senders."""
+    X, y, info = cohort(tmp_path)
+    train, test = data.outer_split(y, 101, 0, 5)
+    fits, rows, fit, smote, graph = [], [], data.Preprocessor.fit, data.smote_training_rows, tr.build_neighbours
+    monkeypatch.setattr(data.Preprocessor, "fit", lambda self, A: fits.append(set(A.index)) or fit(self, A))
+    monkeypatch.setattr(data, "smote_training_rows", lambda Z, *a: rows.append((len(fits), len(Z))) or smote(Z, *a))
+    monkeypatch.setattr(tr, "build_neighbours", lambda S, *a: rows.append((len(fits), len(S))) or graph(S, *a))
+    do_select(FAST, name, X, y, info, tmp_path)
+    tr.freeze_selections(tmp_path, [(name, 101, 0)])
+    tr.run_test(FAST, name, 101, 0, X, y, info, tmp_path, lock_for(FAST, tmp_path))
+    inner = list(StratifiedKFold(3, shuffle=True, random_state=10100).split(train, y[train]))
+    allowed = [set(train[a]) for a, _ in inner]
+    assert all(f in allowed for f in fits[:-1]) and fits[-1] == set(train)
+    assert rows and all(n == len(fits[i - 1]) for i, n in rows)
+
+
+def test_final_refit_uses_outer_training_rows_only(tmp_path, monkeypatch):
+    X, y, info = cohort(tmp_path)
+    train, _ = data.outer_split(y, 101, 0, 5)
+    do_select(FAST, "logreg", X, y, info, tmp_path)
+    tr.freeze_selections(tmp_path, [("logreg", 101, 0)])
+    seen, real = [], tr.prepare
+    monkeypatch.setattr(tr, "prepare", lambda c, n, h, X_fit, *a: seen.append(set(X_fit.index)) or real(c, n, h, X_fit, *a))
+    tr.run_test(FAST, "logreg", 101, 0, X, y, info, tmp_path, lock_for(FAST, tmp_path))
+    assert seen == [set(train)]
+
+
+def test_thresholds_and_calibration_are_taken_from_the_frozen_selection(tmp_path):
+    X, y, info = cohort(tmp_path)
+    do_select(FAST, "logreg", X, y, info, tmp_path)
+    tr.freeze_selections(tmp_path, [("logreg", 101, 0)])
+    tr.run_test(FAST, "logreg", 101, 0, X, y, info, tmp_path, lock_for(FAST, tmp_path))
+    s, p, inner = read(tmp_path, "logreg"), read(tmp_path, "logreg", "predictions.csv"), read(tmp_path, "logreg", "inner_predictions.csv")
+    c = s["calibration"]
+    assert np.allclose(p.prob, 1 / (1 + np.exp(-(c["slope"] * p.score + c["intercept"]))))
+    for t, v in s["thresholds"].items():
+        assert (p[f"flag_{t}"] == (p.prob >= v)).all()
+    pos, neg = inner[inner.y_true == 1].prob, inner[inner.y_true == 0].prob
+    assert (neg < s["thresholds"]["specificity_target"]).mean() >= 0.8
+    assert (pos >= s["thresholds"]["sensitivity_target"]).mean() >= 0.8
+
+
+def test_test_folds_are_locked(tmp_path):
+    X, y, info = cohort(tmp_path)
+    args = (FAST, "logreg", 101, 0, X, y, info, tmp_path)
+    do_select(FAST, "logreg", X, y, info, tmp_path)
+    with pytest.raises(PermissionError, match="not frozen"):
+        tr.run_test(*args, None)
+    lock = lock_for(FAST, tmp_path)
+    with pytest.raises(PermissionError, match="selections are not frozen"):
+        tr.run_test(*args, lock)
+    with pytest.raises(PermissionError, match="unfinished"):
+        tr.freeze_selections(tmp_path, [("logreg", 101, 0), ("mlp", 101, 0)])
+    tr.freeze_selections(tmp_path, [("logreg", 101, 0)])
+    changed = copy.deepcopy(FAST)
+    changed["network"]["hidden"] = 64
+    with pytest.raises(PermissionError, match="config_sha256"):
+        tr.run_test(changed, *args[1:], lock)
+    f = tr.run_dir(tmp_path, "logreg", 101, 0) / "selection.json"
+    f.write_text(f.read_text().replace('"youden": 0', '"youden": 1'))
+    with pytest.raises(PermissionError, match="differs from the frozen"):
+        tr.run_test(*args, lock)
+    assert not (f.parent / "predictions.csv").exists()
+    with pytest.raises(FileExistsError):
+        protocol.freeze(FAST, "someone", lock)
+
+
+@pytest.mark.parametrize("name", ["logreg_smote", "scalar_gate"])
+def test_random_labels_score_at_chance(tmp_path, name):
+    X, y, info = cohort(tmp_path, n=1500, signal=0.0)
+    lock, jobs = lock_for(FAST, tmp_path), [(name, 101, f) for f in range(5)]
+    for j in jobs:
+        do_select(FAST, name, X, y, info, tmp_path, fold=j[2])
+    tr.freeze_selections(tmp_path, jobs)
+    aucs = []
+    for j in jobs:
+        tr.run_test(FAST, *j, X, y, info, tmp_path, lock)
+        d = read(tmp_path, name, "predictions.csv", fold=j[2])
+        aucs.append(roc_auc_score(d.y_true, d.score))
+    assert abs(np.mean(aucs) - 0.5) < 0.07, aucs
+
+
+# ------------------------------------------------------------ reproducibility
+
+@pytest.mark.parametrize("name", ["random_forest", "scalar_gate", "bilstm_t5"])
+def test_same_seed_gives_identical_files_and_checkpoints_reload(tmp_path, name):
+    X, y, info = cohort(tmp_path)
+    lock = lock_for(FAST, tmp_path)
     for d in "ab":
-        assert tr.run_one(FAST, "fusion_gate", 0, 1, X, y, info, tmp_path / d) == "ran"
-    assert (tmp_path / "a" / f).read_bytes() == (tmp_path / "b" / f).read_bytes()
-    assert tr.run_one(FAST, "fusion_gate", 0, 1, X, y, info, tmp_path / "a") == "skipped"
+        do_select(FAST, name, X, y, info, tmp_path / d)
+        tr.freeze_selections(tmp_path / d, [(name, 101, 0)])
+        tr.run_test(FAST, name, 101, 0, X, y, info, tmp_path / d, lock)
+    for f in ("inner_predictions.csv", "predictions.csv"):
+        a, b = (tr.run_dir(tmp_path / d, name, 101, 0) / f for d in "ab")
+        assert a.read_bytes() == b.read_bytes(), f
+    if name == "scalar_gate":
+        import joblib
+        folder = tr.run_dir(tmp_path / "a", name, 101, 0)
+        prep, ck = joblib.load(folder / "preprocessing.joblib"), torch.load(folder / "checkpoint.pt")
+        train, test = data.outer_split(y, 101, 0, 5)
+        S = lambda A: prep.similarity_space(A, ck["hp"]["metric"])[0]
+        m = tr.NetworkModel(FAST["models"][name], ck["hp"], NET, 0, ck["metric"]).build(prep.transform(X.iloc[train]), S(X.iloc[train]))
+        m.model.load_state_dict(ck["state"])
+        again = m.score(prep.transform(X.iloc[test]), S(X.iloc[test]))[0]
+        assert np.allclose(again, read(tmp_path / "a", name, "predictions.csv").score, atol=1e-6)
+
+
+def test_resume_is_guarded(tmp_path):
+    X, y, info = cohort(tmp_path)
+    assert do_select(FAST, "logreg", X, y, info, tmp_path) == "ran"
+    assert do_select(FAST, "logreg", X, y, info, tmp_path) == "skipped"
     other = copy.deepcopy(FAST)
-    other["network"]["hidden"] = 16
+    other["models"]["logreg"]["grid"]["C"] = [5.0]
     with pytest.raises(RuntimeError, match="another configuration"):
-        tr.run_one(other, "fusion_gate", 0, 1, X, y, info, tmp_path / "a")
+        do_select(other, "logreg", X, y, info, tmp_path)
 
 
-def test_random_labels_score_at_chance(tmp_path):
-    """A pipeline that leaks scores above 0.5 when there is nothing to learn."""
-    X, y, info = loaded(tmp_path, n=2000, signal=0.0)
-    for name in ("logreg_smote", "fusion_gate"):
-        aucs = []
-        for fold in range(5):
-            tr.run_one(FAST, name, 0, fold, X, y, info, tmp_path)
-            d = pd.read_csv(tmp_path / f"runs/{name}/seed0_fold{fold}/predictions.csv")
-            aucs.append(roc_auc_score(d.y_true, d.score))
-        assert abs(np.mean(aucs) - 0.5) < 0.06, (name, aucs)
+# ------------------------------------------------------------ statistics
 
-
-def test_statistics():
+def fake_predictions(n=300, seeds=(1, 2)):
     r = np.random.default_rng(0)
-    d = pd.DataFrame({"row_id": range(300), "y_true": r.integers(0, 2, 300), "score": r.normal(size=300).round(1)})
-    b = ev.bootstrap_auroc({"m": [d]}, 300, 300)["m"]
-    c = np.random.default_rng(0).multinomial(300, np.full(300, 1 / 300), size=300)
-    assert np.allclose(b[:5], [roc_auc_score(d.y_true, d.score, sample_weight=c[i]) for i in range(5)], atol=1e-5)
+    y, runs = r.integers(0, 2, n), {}
+    for s in seeds:
+        perm = r.permutation(n)
+        for f in range(5):
+            i = np.sort(perm[f::5])
+            score = (r.normal(size=len(i)) + y[i]).round(1)
+            d = pd.DataFrame({"row_id": i, "y_true": y[i], "score": score, "prob": 1 / (1 + np.exp(-score))})
+            for t in ev.POINTS:
+                d[f"flag_{t}"] = (d.prob > 0.6).astype(int)
+            runs[s, f] = d
+    return runs, n
+
+
+def test_weighted_metrics_match_scikit_learn():
+    runs, n = fake_predictions()
+    d, W = pd.concat([runs[1, f] for f in range(5)]), np.random.default_rng(1).multinomial(300, np.full(300, 1 / 300), size=4).astype(float)
+    y, s, w = d.y_true.to_numpy(), d.score.to_numpy(), W[:, d.row_id]
+    assert np.allclose(ev.w_auroc(y, s, w), [roc_auc_score(y, s, sample_weight=v) for v in w])
+    assert np.allclose(ev.w_auprc(y, s, w), [average_precision_score(y, s, sample_weight=v) for v in w])
+    a, b = ev.w_calibration(y, d.prob.to_numpy(), w)
+    ref = [LogisticRegression(C=1e10, tol=1e-10, max_iter=1000).fit(s[:, None], y, sample_weight=v) for v in w]
+    assert np.allclose(b, [m.coef_[0, 0] for m in ref], atol=1e-3) and np.allclose(a, [m.intercept_[0] for m in ref], atol=1e-3)
+
+
+def test_repeating_predictions_does_not_shrink_the_bootstrap():
+    """Five copies of one repeat hold no more information than one, so the interval must not narrow."""
+    runs, n = fake_predictions(seeds=(1,))
+    copies = {(s, f): d for s in range(5) for (_, f), d in runs.items()}
+    a, b = (ev.bootstrap({"m": r}, n, 200)["m"]["auroc"] for r in (runs, copies))
+    assert np.allclose(a, b)
+
+
+def test_adjusted_interval_is_centred_and_adds_repeat_variance():
+    runs, n = fake_predictions()
+    boot, est, reps = ev.bootstrap({"m": runs}, n, 300)["m"], ev.estimates(runs, np.ones((1, n))), ev.by_repeat(runs, n)
+    for k in ("auroc", "auprc", "brier", "youden.ppv"):
+        e = float(est[k][0])
+        assert np.isclose(e, reps[k].mean())
+        lo, hi = ev.adjusted_interval(e, boot[k], reps[k])
+        assert np.isclose((lo + hi) / 2, e)
+        assert np.isclose((hi - lo) / 2, 1.959964 * np.sqrt(boot[k].var(ddof=1) + reps[k].var(ddof=1)), rtol=1e-6)
+
+
+def test_corrected_interval_holm_and_wording():
+    d = np.random.default_rng(0).normal(0.01, 0.01, 25)
+    m, lo, hi, p = ev.corrected_interval(d, 5)
+    from scipy import stats
+    assert np.isclose(hi - m, stats.t.ppf(.975, 24) * np.sqrt((1 / 25 + 1 / 4) * d.var(ddof=1)))
     assert np.allclose(ev.holm([0.01, 0.04, 0.03]), [0.03, 0.06, 0.06])
+    text = [ev.interpret(*v, 0.02) for v in ((.021, .05), (.001, .03), (-.01, .01), (-.05, .01))]
+    assert text[0].startswith("first model higher; interval beyond") and "not excluded" in text[1]
+    assert "within" in text[2] and text[3].startswith("inconclusive") and not any("clinical" in t for t in text)
 
 
-def test_command_line_end_to_end(tmp_path):
+# ------------------------------------------------------------ whole pipeline from the command line
+
+def cli(tmp, cfg, *args):
+    (tmp / "c.yaml").write_text(yaml.safe_dump(cfg))
+    return subprocess.run([sys.executable, "-W", "ignore", str(ROOT / "scripts/run_framingham.py"), *args, "--data", str(tmp / "d.csv"),
+                           "--config", str(tmp / "c.yaml"), "--jobs", "2"], capture_output=True, text=True)
+
+
+def test_pilot_produces_no_test_output(tmp_path):
     artificial().to_csv(tmp_path / "d.csv", index=False)
-    (tmp_path / "c.yaml").write_text(yaml.safe_dump(FAST))
-    cmd = [sys.executable, str(ROOT / "scripts/run_framingham.py"), "--data", str(tmp_path / "d.csv"), "--out",
-           str(tmp_path / "o"), "--config", str(tmp_path / "c.yaml"), "--models", "logreg", "mlp", "fusion_gate", "--jobs", "2"]
-    first = subprocess.run(cmd, capture_output=True, text=True)
-    assert first.returncode == 0, first.stderr
-    assert "TEST DATA" in first.stdout and "15 new runs" in first.stdout
-    assert "0 new runs, 15 already finished" in subprocess.run(cmd, capture_output=True, text=True).stdout
-    cm = pd.read_csv(tmp_path / "o/tables/confusion_matrices.csv", index_col=0)
-    assert (cm.sum(axis=1) == 600).all()
+    r = cli(tmp_path, FAST, "pilot", "--out", str(tmp_path / "p"))
+    assert r.returncode == 0, r.stderr
+    names = {p.name for p in (tmp_path / "p").rglob("*") if p.is_file()}
+    assert not names & {"predictions.csv", "run.json", "robustness.csv", "split.npz", "checkpoint.pt", "checkpoint.joblib"}
+    y = artificial().TenYearCHD.to_numpy()
+    for f in FAST["pilot"]["folds"]:
+        _, test = data.outer_split(y, 101, f, 5)
+        for m in FAST["pilot"]["models"]:
+            assert not set(read(tmp_path / "p", m, "inner_predictions.csv", fold=f).row_id) & set(test)
+
+
+@pytest.mark.parametrize("name", list(CFG["models"]))
+def test_every_model_completes_selection_and_testing(tmp_path, name):
+    X, y, info = cohort(tmp_path)
+    do_select(FAST, name, X, y, info, tmp_path)
+    tr.freeze_selections(tmp_path, [(name, 101, 0)])
+    assert tr.run_test(FAST, name, 101, 0, X, y, info, tmp_path, lock_for(FAST, tmp_path)) == "ran"
+    p, run = read(tmp_path, name, "predictions.csv"), read(tmp_path, name, "run.json")
+    _, test = data.outer_split(y, 101, 0, 5)
+    assert np.array_equal(p.row_id, test) and p.prob.between(0, 1).all()
+    assert run["protocol"]["approved_by"] and run["environment"]["cpu"] and run["environment"]["code_sha256"]
+
+
+def test_final_pipeline_end_to_end(tmp_path):
+    artificial().to_csv(tmp_path / "d.csv", index=False)
+    cfg = copy.deepcopy(FAST)
+    keep = ["logreg", "mlp", "gat", "fusion_fixed", "scalar_gate", "scalar_gate_random"]
+    cfg["models"] = {k: v for k, v in cfg["models"].items() if k in keep}
+    refused = cli(tmp_path, cfg, "final", "--out", str(tmp_path / "o"))
+    assert refused.returncode != 0 and "not frozen" in refused.stderr
+    lock = lock_for(cfg, tmp_path)
+    r = cli(tmp_path, cfg, "final", "--out", str(tmp_path / "o"), "--lock", str(lock))
+    assert r.returncode == 0, r.stderr
+    assert "TEST DATA" in r.stdout and "test folds: 30 ran" in r.stdout
+    m = pd.read_csv(tmp_path / "o/tables/metrics.csv").set_index(["model", "metric"]).estimate
+    assert all(np.isclose(sum(m[n, f"youden.{k}"] for k in ("tp", "fp", "fn", "tn")), 600) for n in cfg["models"])
+    c = pd.read_csv(tmp_path / "o/tables/comparisons.csv")
+    assert (c.role == "primary").sum() == 1 and (c.role == "secondary").sum() == 3
+    assert len(pd.read_csv(tmp_path / "o/tables/robustness.csv")) == 5 * 7
+    boxes = {next(ln for ln in open(p, errors="ignore") if ln.startswith("%%BoundingBox")) for p in (tmp_path / "o/figures").glob("*.eps")}
+    assert boxes == {"%%BoundingBox: 0 0 576 432\n"}

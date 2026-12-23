@@ -1,5 +1,5 @@
-# Framingham 10-year CHD risk: leakage-controlled experiment.
-# Every choice here is fixed before results are seen. A changed setting needs a new output folder.
+# Framingham 10-year CHD risk, design version 2 (docs/FRAMINGHAM_DESIGN.md).
+# Test folds cannot be scored until this file and the code are frozen (scripts/freeze_protocol.py).
 dataset:
   target: TenYearCHD
   binary: [male, currentSmoker, BPMeds, prevalentStroke, prevalentHyp, diabetes]
@@ -13,51 +13,69 @@ dataset:
     means: {age: 49.580189, sysBP: 132.354599, BMI: 25.800801, glucose: 81.963655}
 
 evaluation:
-  seeds: [0, 1, 2, 3, 4]      # each seed gives a new stratified partition and new initial weights
+  seeds: [101, 102, 103, 104, 105]   # none were used in version 1
   outer_folds: 5
-  inner_val_fraction: 0.2     # taken from the outer-training patients only
-  primary_metric: auroc
+  inner_folds: 5
   bootstrap: 2000
-  # Comparisons named in advance; Holm correction is applied across this list.
-  comparisons:
-    - [fusion_gate, logreg]
-    - [fusion_gate, mlp]
-    - [fusion_gate, gat]
-    - [fusion_gate, fusion_fixed]
-    - [fusion_scalar, fusion_fixed]
+  benchmark: 0.02                    # AUROC difference used to interpret size; not a clinical threshold
+  primary_comparison: [scalar_gate, mlp]
+  secondary_comparisons:             # intervals adjusted for three comparisons
+    - [scalar_gate, scalar_gate_random]
+    - [scalar_gate, fusion_fixed]
+    - [scalar_gate, logreg]
+  exploratory_comparisons:           # unadjusted; labelled exploratory wherever they are shown
+    - [gat, mlp]
+    - [scalar_gate, scalar_gate_none]
+    - [fusion_global, fusion_fixed]
     - [fusion_concat, fusion_fixed]
+    - [feature_gate, scalar_gate]
+    - [logreg_none, logreg]
+    - [logreg_smote, logreg]
+    - [mlp_none, mlp]
+    - [mlp_smote, mlp]
+    - [logreg_iterative, logreg]
+    - [scalar_gate_iterative, scalar_gate]
     - [bilstm_t5, bilstm_t1]
+  target_sensitivity: 0.80
+  target_specificity: 0.80
 
-network:
-  hidden: 32
-  heads: 4
-  dropout: 0.3
-  lr: 0.003
-  max_epochs: 300
-  patience: 30
+pilot:                               # inner-validation results only
+  seeds: [101]
+  folds: [0, 1]
+  models: [logreg, grad_boosting, mlp, gat, fusion_fixed, scalar_gate]
 
-# kind: sklearn estimator or network. imbalance: none | class_weight | smote (training rows only).
-# grid: tried on the inner validation split; the best validation AUROC is kept.
+robustness:                          # changes to test inputs only; models are not retrained
+  models: [logreg, grad_boosting, mlp, gat, fusion_fixed, scalar_gate]
+  noise_sd: [0.1, 0.25]
+  missing_fraction: [0.1, 0.2, 0.3]
+
+network: {hidden: 32, heads: 4, lr: 0.003, max_epochs: 300, patience: 30}
+
+# `grid` is searched by inner cross-validation. `graph: select` chooses the graph; `graph: shared`
+# reuses the graph chosen by `gat` in the same outer fold, so only the fusion rule differs.
 models:
-  # baselines
   logreg:        {kind: logreg, imbalance: class_weight, grid: {C: [0.001, 0.01, 0.1, 1.0, 10.0]}}
   random_forest: {kind: random_forest, imbalance: class_weight, grid: {min_samples_leaf: [5, 20, 50]}}
   grad_boosting: {kind: grad_boosting, imbalance: class_weight, grid: {learning_rate: [0.02, 0.05, 0.1], max_leaf_nodes: [4, 15]}}
-  # single encoders
-  mlp:           {kind: network, encoder: mlp, imbalance: class_weight, grid: {weight_decay: [0.0001, 0.01]}}
-  gat:           {kind: network, graph: true, imbalance: class_weight, grid: {k: [5, 10, 20], weight_decay: [0.0001, 0.01]}}
-  # fusion study: identical encoders and head, only the fusion rule changes
-  fusion_concat: {kind: network, encoder: mlp, graph: true, fusion: concat, imbalance: class_weight, grid: {k: [5, 10, 20], weight_decay: [0.0001, 0.01]}}
-  fusion_fixed:  {kind: network, encoder: mlp, graph: true, fusion: fixed, imbalance: class_weight, grid: {k: [5, 10, 20], weight_decay: [0.0001, 0.01]}}
-  fusion_scalar: {kind: network, encoder: mlp, graph: true, fusion: scalar, imbalance: class_weight, grid: {k: [5, 10, 20], weight_decay: [0.0001, 0.01]}}
-  fusion_gate:   {kind: network, encoder: mlp, graph: true, fusion: gate, imbalance: class_weight, grid: {k: [5, 10, 20], weight_decay: [0.0001, 0.01]}}
-  # Repeating one static record T times. These are copies, NOT observations over time.
-  bilstm_t1:     {kind: network, encoder: bilstm, repeats: 1, imbalance: class_weight, grid: {weight_decay: [0.0001, 0.01]}}
-  bilstm_t3:     {kind: network, encoder: bilstm, repeats: 3, imbalance: class_weight, grid: {weight_decay: [0.0001, 0.01]}}
-  bilstm_t5:     {kind: network, encoder: bilstm, repeats: 5, imbalance: class_weight, grid: {weight_decay: [0.0001, 0.01]}}
-  bilstm_t10:    {kind: network, encoder: bilstm, repeats: 10, imbalance: class_weight, grid: {weight_decay: [0.0001, 0.01]}}
-  # class-imbalance study
+  mlp:           {kind: network, encoder: mlp, imbalance: class_weight, grid: &net {dropout: [0.2, 0.5], weight_decay: [0.0001, 0.01]}}
+  gat:           {kind: network, graph: select, imbalance: class_weight, grid: {metric: [gower, euclidean], k: [5, 10, 20], dropout: [0.3], weight_decay: [0.001]}}
+  # fusion rules
+  fusion_fixed:  {kind: network, encoder: mlp, graph: shared, fusion: fixed, imbalance: class_weight, grid: *net}
+  fusion_global: {kind: network, encoder: mlp, graph: shared, fusion: global, imbalance: class_weight, grid: *net}
+  fusion_concat: {kind: network, encoder: mlp, graph: shared, fusion: concat, imbalance: class_weight, grid: *net}
+  scalar_gate:   {kind: network, encoder: mlp, graph: shared, fusion: scalar_gate, imbalance: class_weight, grid: *net}
+  feature_gate:  {kind: network, encoder: mlp, graph: shared, fusion: feature_gate, imbalance: class_weight, grid: *net}
+  # graph controls: same network, neighbours replaced or removed
+  scalar_gate_random: {kind: network, encoder: mlp, graph: shared, neighbours: random, fusion: scalar_gate, imbalance: class_weight, grid: *net}
+  scalar_gate_none:   {kind: network, encoder: mlp, graph: shared, neighbours: none, fusion: scalar_gate, imbalance: class_weight, grid: *net}
+  # class imbalance
   logreg_none:   {kind: logreg, imbalance: none, grid: {C: [0.001, 0.01, 0.1, 1.0, 10.0]}}
   logreg_smote:  {kind: logreg, imbalance: smote, grid: {C: [0.001, 0.01, 0.1, 1.0, 10.0]}}
-  mlp_none:      {kind: network, encoder: mlp, imbalance: none, grid: {weight_decay: [0.0001, 0.01]}}
-  mlp_smote:     {kind: network, encoder: mlp, imbalance: smote, grid: {weight_decay: [0.0001, 0.01]}}
+  mlp_none:      {kind: network, encoder: mlp, imbalance: none, grid: *net}
+  mlp_smote:     {kind: network, encoder: mlp, imbalance: smote, grid: *net}
+  # alternative imputation
+  logreg_iterative:      {kind: logreg, imputation: iterative, imbalance: class_weight, grid: {C: [0.001, 0.01, 0.1, 1.0, 10.0]}}
+  scalar_gate_iterative: {kind: network, imputation: iterative, encoder: mlp, graph: shared, fusion: scalar_gate, imbalance: class_weight, grid: *net}
+  # Supplement, exploratory. T copies of one static record are NOT a time series.
+  bilstm_t1:     {kind: network, encoder: bilstm, repeats: 1, imbalance: class_weight, grid: *net}
+  bilstm_t5:     {kind: network, encoder: bilstm, repeats: 5, imbalance: class_weight, grid: *net}

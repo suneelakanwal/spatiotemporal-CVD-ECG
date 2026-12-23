@@ -61,45 +61,51 @@ class RepeatedBiLSTM(nn.Module):
 
 
 class Fusion(nn.Module):
-    """concat | fixed (weights 1, 1) | scalar (trainable, start at 1, 1) | gate (softmax per patient)."""
+    """How graph vector g and feature vector x are combined.
+
+    fixed: g + x                              global: two trainable scalars shared by all patients
+    concat: linear map of [g, x]              scalar_gate: a*g + (1-a)*x, one a per patient
+    feature_gate: a*g + (1-a)*x, one a per patient and hidden unit
+    """
 
     def __init__(self, rule, hidden):
         super().__init__()
         self.rule = rule
-        if rule == "concat":
-            self.proj = nn.Linear(2 * hidden, hidden)
-        elif rule == "scalar":
+        if rule == "global":
             self.w = nn.Parameter(torch.ones(2))
-        elif rule == "gate":
-            self.gate = nn.Linear(2 * hidden, 2)
+        elif rule in ("concat", "scalar_gate", "feature_gate"):
+            self.map = nn.Linear(2 * hidden, 1 if rule == "scalar_gate" else hidden)
         elif rule != "fixed":
             raise ValueError(f"unknown fusion rule {rule}")
 
     def forward(self, g, x):
-        """Returns the fused vector and the [graph, feature] weights used for each patient."""
+        """Returns the fused vector and the mean [graph, feature] weight of each patient."""
+        both = torch.cat([g, x], 1)
         if self.rule == "concat":
-            return self.proj(torch.cat([g, x], 1)), None
-        if self.rule == "gate":
-            w = F.softmax(self.gate(torch.cat([g, x], 1)), 1)
-        else:
-            w = (self.w if self.rule == "scalar" else g.new_ones(2)).expand(len(g), 2)
-        return w[:, :1] * g + w[:, 1:] * x, w
+            return self.map(both), None
+        if self.rule in ("scalar_gate", "feature_gate"):
+            a = torch.sigmoid(self.map(both))
+            m = a.mean(1, keepdim=True)
+            return a * g + (1 - a) * x, torch.cat([m, 1 - m], 1)
+        w = self.w if self.rule == "global" else g.new_ones(2)
+        return w[0] * g + w[1] * x, w.expand(len(g), 2)
 
 
 class RiskNet(nn.Module):
-    def __init__(self, d_in, net, encoder=None, graph=False, fusion=None, repeats=1):
+    def __init__(self, d_in, net, dropout, encoder=None, graph=False, fusion=None, repeats=1):
         super().__init__()
-        if bool(fusion) != bool(encoder and graph):
+        if bool(fusion) != bool(encoder and graph) or not (encoder or graph):
             raise ValueError("fusion is needed exactly when both encoders are used")
-        h, p = net["hidden"], net["dropout"]
-        self.features = {None: lambda: None, "mlp": lambda: MLPEncoder(d_in, h, p),
+        h = net["hidden"]
+        self.features = {None: lambda: None, "mlp": lambda: MLPEncoder(d_in, h, dropout),
                          "bilstm": lambda: RepeatedBiLSTM(d_in, h, repeats)}[encoder]()
-        self.graph = GraphEncoder(d_in, h, net["heads"], p) if graph else None
+        self.graph = GraphEncoder(d_in, h, net["heads"], dropout) if graph else None
+        self.head = nn.Sequential(nn.Dropout(dropout), nn.Linear(h, 1))
+        # Built last, so encoders and head start from the same weights under every fusion rule.
         self.fusion = Fusion(fusion, h) if fusion else None
-        self.head = nn.Sequential(nn.Dropout(p), nn.Linear(h, 1))
 
     def forward(self, x, nbr=None):
-        g = self.graph(x, nbr) if self.graph else None
-        f = self.features(x) if self.features else None
-        z, w = self.fusion(g, f) if self.fusion else (g if f is None else f, None)
+        g = self.graph(x, nbr) if self.graph is not None else None
+        f = self.features(x) if self.features is not None else None
+        z, w = self.fusion(g, f) if self.fusion is not None else (g if f is None else f, None)
         return self.head(z).squeeze(1), w

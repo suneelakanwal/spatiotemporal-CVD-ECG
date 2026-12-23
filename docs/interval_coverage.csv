@@ -1,0 +1,37 @@
+scenario,quantity,interval,true_value,covers_procedure,covers_fitted,mean_half_width,sd_of_estimate,sd_from_training,cohorts
+different,A,25 folds as independent,0.71094,0.60000,0.60500,0.00951,0.01158,0.00163,600
+different,A,Nadeau-Bengio,0.71094,0.96833,0.97000,0.02560,0.01158,0.00163,600
+different,A,"patient bootstrap, percentile",0.71094,0.94000,0.94333,0.02197,0.01158,0.00163,600
+different,A,"patient bootstrap, normal",0.71094,0.94500,0.94667,0.02221,0.01158,0.00163,600
+different,A,patient bootstrap + repeat variance,0.71094,0.94667,0.95167,0.02252,0.01158,0.00163,600
+different,A,bootstrap of patient-averaged predictions,0.71094,0.93833,0.94500,0.02217,0.01158,0.00163,600
+different,B,25 folds as independent,0.69318,0.54333,0.58667,0.00964,0.01275,0.00262,600
+different,B,Nadeau-Bengio,0.69318,0.94667,0.96167,0.02594,0.01275,0.00262,600
+different,B,"patient bootstrap, percentile",0.69318,0.91333,0.93667,0.02177,0.01275,0.00262,600
+different,B,"patient bootstrap, normal",0.69318,0.92167,0.94000,0.02204,0.01275,0.00262,600
+different,B,patient bootstrap + repeat variance,0.69318,0.94000,0.95833,0.02351,0.01275,0.00262,600
+different,B,bootstrap of patient-averaged predictions,0.69318,0.90000,0.93167,0.02265,0.01275,0.00262,600
+different,A - B,25 folds as independent,0.01776,0.66000,0.58833,0.00512,0.00571,0.00221,600
+different,A - B,Nadeau-Bengio,0.01776,0.96000,0.95833,0.01378,0.00571,0.00221,600
+different,A - B,"patient bootstrap, percentile",0.01776,0.91833,0.86833,0.00971,0.00571,0.00221,600
+different,A - B,"patient bootstrap, normal",0.01776,0.92667,0.88000,0.00983,0.00571,0.00221,600
+different,A - B,patient bootstrap + repeat variance,0.01776,0.96167,0.94167,0.01253,0.00571,0.00221,600
+different,A - B,bootstrap of patient-averaged predictions,0.01776,0.84500,0.79833,0.00999,0.00571,0.00221,600
+equal,A,25 folds as independent,0.67209,0.54000,0.59167,0.00967,0.01289,0.00281,600
+equal,A,Nadeau-Bengio,0.67209,0.93833,0.95667,0.02603,0.01289,0.00281,600
+equal,A,"patient bootstrap, percentile",0.67209,0.90000,0.92667,0.02198,0.01289,0.00281,600
+equal,A,"patient bootstrap, normal",0.67209,0.90500,0.92667,0.02222,0.01289,0.00281,600
+equal,A,patient bootstrap + repeat variance,0.67209,0.92833,0.94500,0.02392,0.01289,0.00281,600
+equal,A,bootstrap of patient-averaged predictions,0.67209,0.89833,0.92833,0.02299,0.01289,0.00281,600
+equal,B,25 folds as independent,0.67162,0.53000,0.57167,0.00966,0.01330,0.00291,600
+equal,B,Nadeau-Bengio,0.67162,0.94167,0.96167,0.02600,0.01330,0.00291,600
+equal,B,"patient bootstrap, percentile",0.67162,0.90500,0.93167,0.02201,0.01330,0.00291,600
+equal,B,"patient bootstrap, normal",0.67162,0.90667,0.93500,0.02223,0.01330,0.00291,600
+equal,B,patient bootstrap + repeat variance,0.67162,0.93833,0.94833,0.02390,0.01330,0.00291,600
+equal,B,bootstrap of patient-averaged predictions,0.67162,0.90833,0.92667,0.02301,0.01330,0.00291,600
+equal,A - B,25 folds as independent,0.00000,0.53833,0.60333,0.00605,0.00837,0.00202,600
+equal,A - B,Nadeau-Bengio,0.00000,0.94500,0.96167,0.01630,0.00837,0.00202,600
+equal,A - B,"patient bootstrap, percentile",0.00000,0.85167,0.91333,0.01275,0.00837,0.00202,600
+equal,A - B,"patient bootstrap, normal",0.00000,0.86000,0.91500,0.01291,0.00837,0.00202,600
+equal,A - B,patient bootstrap + repeat variance,0.00000,0.92167,0.95333,0.01520,0.00837,0.00202,600
+equal,A - B,bootstrap of patient-averaged predictions,0.00000,0.88000,0.92500,0.01341,0.00837,0.00202,600
