@@ -36,17 +36,30 @@ def w_auprc(y, s, W):
 
 
 def w_calibration(y, p, W, steps=12):
-    """Intercept and slope of a logistic regression of the outcome on the predicted log-odds. Ideal: 0 and 1."""
+    """Calibration intercept and slope on the log-odds scale. Ideal: 0 and 1.
+
+    slope: b in logit P(y=1) = a + b * logit(p).
+    intercept: a in logit P(y=1) = a + logit(p), that is, with the slope held at 1 (calibration in the large).
+    Both are maximum-likelihood fits by Newton's method, one per row of W.
+    """
     p = np.clip(p, 1e-7, 1 - 1e-7)
     x = np.log(p / (1 - p))
-    a, b = np.zeros(len(W)), np.ones(len(W))
+    a, b, only = np.zeros(len(W)), np.ones(len(W)), np.zeros(len(W))
     for _ in range(steps):
         q = 1 / (1 + np.exp(-(a[:, None] + b[:, None] * x)))
         v, e = W * q * (1 - q), W * (y - q)
         g0, g1, h00, h01, h11 = e.sum(1), e @ x, v.sum(1), v @ x, v @ (x * x)
         det = h00 * h11 - h01**2
         a, b = a + (h11 * g0 - h01 * g1) / det, b + (h00 * g1 - h01 * g0) / det
-    return a, b
+        q = 1 / (1 + np.exp(-(only[:, None] + x)))
+        only = only + (W * (y - q)).sum(1) / (W * q * (1 - q)).sum(1)
+    return only, b
+
+
+def calibration_points(y, p, bins=10):
+    """Mean predicted risk and observed rate in equal-sized groups ordered by predicted risk."""
+    groups = np.array_split(np.argsort(p, kind="stable"), bins)
+    return np.array([[p[g].mean(), y[g].mean()] for g in groups])
 
 
 def estimates(runs, W):
@@ -126,12 +139,12 @@ def holm(p):
 
 
 def interpret(lo, hi, benchmark):
-    """Statistical wording only. The benchmark describes size; it says nothing about clinical value."""
-    text = "first model higher" if lo > 0 else "first model lower" if hi < 0 else "inconclusive direction"
+    """Describes the interval of the paired difference. Superiority is decided by the rule in section 5.5 of the design."""
+    text = "excludes 0, favours first" if lo > 0 else "excludes 0, favours second" if hi < 0 else "includes 0"
     if -benchmark < lo and hi < benchmark:
-        return text + f"; interval within ±{benchmark}"
+        return text + f"; within ±{benchmark}"
     if lo > benchmark or hi < -benchmark:
-        return text + f"; interval beyond ±{benchmark}"
+        return text + f"; beyond ±{benchmark}"
     return text + f"; differences of {benchmark} or more not excluded"
 
 
@@ -154,6 +167,11 @@ def compare(auc, boot, reps, ev):
         t["p_adjusted"] = t["p"].where(t.role == "primary")
         i = t.role == "secondary"
         t.loc[i, "p_adjusted"] = holm(t.loc[i, "p"])
+        # Decision rule fixed in advance: adjusted p below 0.05 AND the adjusted bootstrap interval excludes 0
+        # on the same side. Exploratory comparisons never receive a decision.
+        same_side = np.where(t.difference > 0, t.bootstrap_low > 0, t.bootstrap_high < 0)
+        t["decision"] = np.where(t.role == "exploratory", "exploratory, none",
+                                 np.where((t.p_adjusted < 0.05) & same_side, "difference supported", "not established"))
     return t
 
 
@@ -221,10 +239,10 @@ def report(cfg, out, models, seeds):
         L += [f"| {m} | " + " | ".join(cell(m, f"{t}.{k}") for k in ("sensitivity", "specificity", "ppv", "npv", "f1")) + " | "
               + " | ".join(f"{M.loc[(m, f'{t}.{k}')].estimate:.0f}" for k in ("tp", "fp", "fn", "tn")) + " |" for m in models]
     if len(comp):
-        L += ["", "## AUROC comparisons\n", "| Role | Comparison | Difference | Corrected interval | Adjusted bootstrap interval | Level | Adjusted p | Reading |", "|" + "---|" * 8]
+        L += ["", "## AUROC comparisons\n", "| Role | Comparison | Difference | Corrected interval | Adjusted bootstrap interval | Level | Adjusted p | Corrected interval | Decision |", "|" + "---|" * 9]
         L += [f"| {r.role} | {r.first} − {r.second} | {r.difference:+.4f} | {r.ci_low:+.4f} to {r.ci_high:+.4f} | "
               f"{r.bootstrap_low:+.4f} to {r.bootstrap_high:+.4f} | {100 * r.level:.1f}% | "
-              f"{'' if pd.isna(r.p_adjusted) else format(r.p_adjusted, '.3f')} | {r.interpretation} |" for r in comp.itertuples(name="R", index=False)]
+              f"{'' if pd.isna(r.p_adjusted) else format(r.p_adjusted, '.3f')} | {r.interpretation} | {r.decision} |" for r in comp.itertuples(name="R", index=False)]
     (tab / "report.md").write_text("\n".join(L) + "\n")
     figures(out / "figures", preds, metrics, comp, ev)
     return metrics, comp
@@ -286,8 +304,8 @@ def figures(folder, preds, metrics, comp, ev):
     for m, col in shown:
         per = []
         for s in sorted({k[0] for k in preds[m]}):
-            d = pd.concat([v for k, v in preds[m].items() if k[0] == s]).sort_values("prob", kind="stable")
-            per.append([(g.prob.mean(), g.y_true.mean()) for g in (d.iloc[i] for i in np.array_split(np.arange(len(d)), 10))])
+            d = pd.concat([v for k, v in preds[m].items() if k[0] == s])
+            per.append(calibration_points(d.y_true.to_numpy(), d.prob.to_numpy()))
         x, y = np.mean(per, 0).T
         top = max(top, x.max(), y.max())
         ax.plot(x, y, "o-", color=col, lw=2.5, ms=8, label=names[m])

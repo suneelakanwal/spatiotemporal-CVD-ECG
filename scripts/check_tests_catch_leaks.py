@@ -22,7 +22,7 @@ def go(i):
     n,f,a,b,k=B[i];d=W/str(i)
     for x in('cvd','tests','configs','scripts'): shutil.copytree(R/x,d/x)
     s=(d/f).read_text();assert s.count(a)==1,(n,s.count(a));(d/f).write_text(s.replace(a,b))
-    o=subprocess.run([sys.executable,'-m','pytest','-q','-x','-p','no:cacheprovider','-W','ignore','tests','-k',k,'--basetemp',str(W/f't{i}')],cwd=d,capture_output=True,text=True).stdout
+    o=subprocess.run([sys.executable,'-m','pytest','-q','-p','no:cacheprovider','-W','ignore','tests','-k',k,'--basetemp',str(W/f't{i}')],cwd=d,capture_output=True,text=True).stdout
     fail=[l.split('::')[1].split(' - ')[0] for l in o.splitlines() if l.startswith('FAILED')]
     return n,fail or 'NOT DETECTED '+o[-300:]
 if W.exists(): sys.exit(f'{W} exists; give a new folder')

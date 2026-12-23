@@ -11,7 +11,6 @@ import pandas as pd
 import pytest
 import torch
 import yaml
-from sklearn.linear_model import LogisticRegression
 from sklearn.model_selection import StratifiedKFold
 from sklearn.metrics import average_precision_score, roc_auc_score
 
@@ -458,9 +457,113 @@ def test_weighted_metrics_match_scikit_learn():
     y, s, w = d.y_true.to_numpy(), d.score.to_numpy(), W[:, d.row_id]
     assert np.allclose(ev.w_auroc(y, s, w), [roc_auc_score(y, s, sample_weight=v) for v in w])
     assert np.allclose(ev.w_auprc(y, s, w), [average_precision_score(y, s, sample_weight=v) for v in w])
-    a, b = ev.w_calibration(y, d.prob.to_numpy(), w)
-    ref = [LogisticRegression(C=1e10, tol=1e-10, max_iter=1000).fit(s[:, None], y, sample_weight=v) for v in w]
-    assert np.allclose(b, [m.coef_[0, 0] for m in ref], atol=1e-3) and np.allclose(a, [m.intercept_[0] for m in ref], atol=1e-3)
+
+
+@pytest.mark.parametrize("distinct_scores", [2, 5, 40, None])
+def test_bootstrap_weights_equal_literal_resampling(distinct_scores):
+    """Weights must give what scikit-learn gives when patients are physically duplicated, ties included."""
+    r = np.random.default_rng(3)
+    y, s = r.integers(0, 2, 400), r.normal(size=400)
+    if distinct_scores:
+        s = np.floor(distinct_scores * r.random(400)) + 0.0
+    counts = r.multinomial(400, np.full(400, 1 / 400), size=20)
+    W = counts.astype(float)
+    copies = [np.repeat(np.arange(400), c) for c in counts]
+    assert np.allclose(ev.w_auroc(y, s, W), [roc_auc_score(y[i], s[i]) for i in copies], atol=1e-10)
+    assert np.allclose(ev.w_auprc(y, s, W), [average_precision_score(y[i], s[i]) for i in copies], atol=1e-10)
+    assert np.isclose(ev.w_auprc(y, s, np.ones((1, 400)))[0], average_precision_score(y, s), atol=1e-12)
+
+
+def test_calibration_matches_statsmodels_and_scikit_learn():
+    sm = pytest.importorskip("statsmodels.api")
+    from sklearn.calibration import calibration_curve
+    r = np.random.default_rng(4)
+    x = r.normal(-1.7, 1, 2000)
+    y, p = (r.random(2000) < 1 / (1 + np.exp(-(0.4 + 0.7 * x)))).astype(int), 1 / (1 + np.exp(-x))
+    W = np.vstack([np.ones(2000), r.multinomial(2000, np.full(2000, 1 / 2000), size=3)]).astype(float)
+    a, b = ev.w_calibration(y, p, W)
+    for i, w in enumerate(W):
+        k = np.repeat(np.arange(2000), w.astype(int))
+        slope = sm.GLM(y[k], sm.add_constant(x[k]), family=sm.families.Binomial()).fit(tol=1e-12).params[1]
+        inter = sm.GLM(y[k], np.ones((2000, 1)), family=sm.families.Binomial(), offset=x[k]).fit(tol=1e-12).params[0]
+        assert np.isclose(b[i], slope, atol=1e-7) and np.isclose(a[i], inter, atol=1e-7)
+    seen, predicted = calibration_curve(y, p, n_bins=10, strategy="quantile")
+    assert np.allclose(ev.calibration_points(y, p), np.column_stack([predicted, seen]), atol=1e-12)
+
+
+def test_calibration_metrics_recover_known_distortion():
+    """Perfect risks give intercept 0 and slope 1; overconfident risks give slope 0.5; doubled odds give -log 2."""
+    r = np.random.default_rng(5)
+    x = r.normal(-1.7, 1, 400000)
+    y, one = (r.random(len(x)) < 1 / (1 + np.exp(-x))).astype(int), np.ones((1, len(x)))
+    P = lambda z: 1 / (1 + np.exp(-z))
+    assert np.allclose(np.ravel(ev.w_calibration(y, P(x), one)), [0, 1], atol=0.02)
+    assert np.isclose(ev.w_calibration(y, P(2 * x), one)[1][0], 0.5, atol=0.01)
+    assert np.isclose(ev.w_calibration(y, P(x + np.log(2)), one)[0][0], -np.log(2), atol=0.02)
+
+
+def test_brier_and_threshold_metrics_match_scikit_learn():
+    from sklearn.metrics import brier_score_loss, f1_score, precision_score, recall_score
+    runs, n = fake_predictions()
+    e = ev.estimates(runs, np.ones((1, n)))
+    per = [pd.concat([runs[s, f] for f in range(5)]) for s in (1, 2)]
+    flag = "flag_youden"
+    for key, fn in {"brier": lambda d: brier_score_loss(d.y_true, d.prob), "youden.sensitivity": lambda d: recall_score(d.y_true, d[flag]),
+                    "youden.specificity": lambda d: recall_score(d.y_true, d[flag], pos_label=0), "youden.ppv": lambda d: precision_score(d.y_true, d[flag]),
+                    "youden.npv": lambda d: precision_score(d.y_true, d[flag], pos_label=0), "youden.f1": lambda d: f1_score(d.y_true, d[flag])}.items():
+        assert np.isclose(e[key][0], np.mean([fn(d) for d in per]), atol=1e-12), key
+
+
+def test_platt_parameters_come_from_inner_predictions_only(tmp_path):
+    """Refit the calibration from the saved inner predictions with statsmodels; no test row may be among them."""
+    sm = pytest.importorskip("statsmodels.api")
+    X, y, info = cohort(tmp_path)
+    do_select(FAST, "mlp", X, y, info, tmp_path)
+    d, c = read(tmp_path, "mlp", "inner_predictions.csv"), read(tmp_path, "mlp")["calibration"]
+    fit = sm.GLM(d.y_true, sm.add_constant(d.score), family=sm.families.Binomial()).fit(tol=1e-12).params.to_numpy()
+    assert np.allclose(fit, [c["intercept"], c["slope"]], atol=2e-3)
+    train, test = data.outer_split(y, 101, 0, 5)
+    assert set(d.row_id) == set(train) and not set(d.row_id) & set(test)
+
+
+def comparison_inputs():
+    """Two correlated artificial models, five repeats of five folds."""
+    runs, n = fake_predictions(seeds=(1, 2, 3, 4, 5))
+    r = np.random.default_rng(9)
+    other = {k: d.assign(score=d.score + r.normal(0, 0.6, len(d))) for k, d in runs.items()}
+    return {"a": runs, "b": other}, n
+
+
+def test_paired_bootstrap_matches_an_explicit_loop():
+    """Resample patients by hand; each carries every prediction from both models."""
+    preds, n = comparison_inputs()
+    boot = ev.bootstrap(preds, n, 15, seed=0)
+    counts = np.random.default_rng(0).multinomial(n, np.full(n, 1 / n), size=15)
+    for i in range(15):
+        diffs = []
+        for k in preds["a"]:
+            a, b = preds["a"][k].set_index("row_id"), preds["b"][k].set_index("row_id")
+            ids = np.repeat(a.index, counts[i][a.index])
+            diffs.append(roc_auc_score(a.y_true[ids], a.score[ids]) - roc_auc_score(b.y_true[ids], b.score[ids]))
+        assert np.isclose(np.mean(diffs), boot["a"]["auroc"][i] - boot["b"]["auroc"][i], atol=1e-10)
+
+
+def test_point_estimate_bootstrap_and_comparison_share_one_estimand():
+    preds, n = comparison_inputs()
+    est = {m: ev.estimates(r, np.ones((1, n)))["auroc"][0] for m, r in preds.items()}
+    by_hand = {m: np.mean([roc_auc_score(d.y_true, d.score) for d in r.values()]) for m, r in preds.items()}
+    auc = pd.DataFrame({m: {k: roc_auc_score(d.y_true, d.score) for k, d in r.items()} for m, r in preds.items()})
+    cfg = {"primary_comparison": ["a", "b"], "secondary_comparisons": [["b", "a"]], "exploratory_comparisons": [], "outer_folds": 5, "benchmark": 0.02}
+    t = ev.compare(auc, ev.bootstrap(preds, n, 50), {m: ev.by_repeat(r, n) for m, r in preds.items()}, cfg)
+    assert np.isclose(est["a"], by_hand["a"]) and np.isclose(t.difference[0], est["a"] - est["b"])
+    assert np.isclose((t.bootstrap_low[0] + t.bootstrap_high[0]) / 2, t.difference[0])
+
+
+def test_holm_matches_statsmodels():
+    multi = pytest.importorskip("statsmodels.stats.multitest")
+    for i in range(20):
+        p = np.random.default_rng(i).random(3) ** 3
+        assert np.allclose(ev.holm(p), multi.multipletests(p, method="holm")[1])
 
 
 def test_repeating_predictions_does_not_shrink_the_bootstrap():
@@ -489,8 +592,9 @@ def test_corrected_interval_holm_and_wording():
     assert np.isclose(hi - m, stats.t.ppf(.975, 24) * np.sqrt((1 / 25 + 1 / 4) * d.var(ddof=1)))
     assert np.allclose(ev.holm([0.01, 0.04, 0.03]), [0.03, 0.06, 0.06])
     text = [ev.interpret(*v, 0.02) for v in ((.021, .05), (.001, .03), (-.01, .01), (-.05, .01))]
-    assert text[0].startswith("first model higher; interval beyond") and "not excluded" in text[1]
-    assert "within" in text[2] and text[3].startswith("inconclusive") and not any("clinical" in t for t in text)
+    assert text[0].startswith("excludes 0, favours first; beyond") and "not excluded" in text[1]
+    assert "within" in text[2] and text[3].startswith("includes 0")
+    assert not any(w in t for t in text for w in ("clinical", "superior", "better"))
 
 
 # ------------------------------------------------------------ whole pipeline from the command line
