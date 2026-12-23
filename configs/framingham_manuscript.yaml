@@ -1,0 +1,24 @@
+# Framingham, manuscript architecture. Data section only: models, folds and comparisons are added after the protocol is approved.
+# configs/framingham.yaml and configs/framingham_corrected.yaml are earlier versions and stay unchanged.
+dataset:
+  target: CHD10_corrected       # ANYCHD == 1 and TIMECHD <= 3650
+  original_label: TenYearCHD    # kept in the file, never a predictor or a target
+  status: CHD10_status          # why the labels differ; used only for sensitivity analyses
+  unknown_outcome: exclude      # follow-up ended early in 16 living patients: neither event nor non-event
+  binary: [male, currentSmoker, BPMeds, prevalentStroke, prevalentHyp, diabetes]
+  ordinal: [education]
+  continuous: [age, cigsPerDay, totChol, sysBP, diaBP, BMI, heartRate, glucose]
+  # The run stops if the file differs from these known properties of the cohort file.
+  expected:
+    rows: 4240
+    events: 379
+    original_events: 644
+    sha256: bf94df16666bd472afc3a00fc0329b11313adf96bfeb221d7e167a023ce69c87
+    missing: {glucose: 388, education: 105, BPMeds: 53, totChol: 50, cigsPerDay: 29, BMI: 19, heartRate: 1}
+    means: {age: 49.580189, sysBP: 132.354599, BMI: 25.800801, glucose: 81.963655}
+
+# Values stated in the manuscript (Table 2 and section 4.1).
+preprocessing: {imputation: iterative, scaling: robust, oversampling: smote}
+graph: {k: 5, metric: euclidean, senders: real training patients only}
+network: {repeats: 5, dropout: 0.3}
+training: {optimiser: adamw, lr: 0.001, weight_decay: 0.0001, batch: 32, max_epochs: 20, loss: focal_bce}

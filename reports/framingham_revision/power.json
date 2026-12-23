@@ -1,0 +1,101 @@
+{
+ "patients": 4224,
+ "cohorts": 400,
+ "secondary_comparisons": 4,
+ "different": {
+  "mean_events": 376.9,
+  "mean_difference": 0.02312,
+  "sd_of_estimate": 0.00768,
+  "mean_standard_error": 0.00894,
+  "coverage": {
+   "nominal_95": 0.98,
+   "nominal_98.75": 0.9975
+  },
+  "coverage_simulation_error_95": 0.0214,
+  "power": {
+   "primary, standard error x1": {
+    "at_0.02": 0.573,
+    "at_0.03": 0.915,
+    "difference_with_80_percent_power": 0.025
+   },
+   "strictest_holm_step, standard error x1": {
+    "at_0.02": 0.325,
+    "at_0.03": 0.757,
+    "difference_with_80_percent_power": 0.0315
+   },
+   "primary, standard error x1.5": {
+    "at_0.02": 0.282,
+    "at_0.03": 0.573,
+    "difference_with_80_percent_power": 0.0375
+   },
+   "strictest_holm_step, standard error x1.5": {
+    "at_0.02": 0.087,
+    "at_0.03": 0.325,
+    "difference_with_80_percent_power": 0.047
+   },
+   "primary, standard error x2": {
+    "at_0.02": 0.15,
+    "at_0.03": 0.338,
+    "difference_with_80_percent_power": 0.05
+   },
+   "strictest_holm_step, standard error x2": {
+    "at_0.02": 0.052,
+    "at_0.03": 0.138,
+    "difference_with_80_percent_power": 0.0625
+   }
+  },
+  "chance_of_showing_within_0.02_if_no_difference": {
+   "standard error x0.5": 0.99,
+   "standard error x1": 0.23,
+   "standard error x1.5": 0.005
+  }
+ },
+ "equal": {
+  "mean_events": 370.6,
+  "mean_difference": -0.00019,
+  "sd_of_estimate": 0.01044,
+  "mean_standard_error": 0.01013,
+  "coverage": {
+   "nominal_95": 0.9525,
+   "nominal_98.75": 0.99
+  },
+  "coverage_simulation_error_95": 0.0214,
+  "power": {
+   "primary, standard error x1": {
+    "at_0.02": 0.482,
+    "at_0.03": 0.807,
+    "difference_with_80_percent_power": 0.0295
+   },
+   "strictest_holm_step, standard error x1": {
+    "at_0.02": 0.27,
+    "at_0.03": 0.623,
+    "difference_with_80_percent_power": 0.0365
+   },
+   "primary, standard error x1.5": {
+    "at_0.02": 0.25,
+    "at_0.03": 0.482,
+    "difference_with_80_percent_power": 0.0445
+   },
+   "strictest_holm_step, standard error x1.5": {
+    "at_0.02": 0.1,
+    "at_0.03": 0.27,
+    "difference_with_80_percent_power": 0.0545
+   },
+   "primary, standard error x2": {
+    "at_0.02": 0.155,
+    "at_0.03": 0.292,
+    "difference_with_80_percent_power": 0.059
+   },
+   "strictest_holm_step, standard error x2": {
+    "at_0.02": 0.055,
+    "at_0.03": 0.135,
+    "difference_with_80_percent_power": 0.073
+   }
+  },
+  "chance_of_showing_within_0.02_if_no_difference": {
+   "standard error x0.5": 0.887,
+   "standard error x1": 0.098,
+   "standard error x1.5": 0.0
+  }
+ }
+}

@@ -56,6 +56,13 @@ def load(path, ds):
         "missing": {c: int(n) for c, n in df[cols].isna().sum().items() if n},
         "verified_against_expected": bool(exp),
     }
+    if ds.get("unknown_outcome") == "exclude":
+        # CHD follow-up ended before ten years without an event: the outcome is unknown, so it is never counted as "no".
+        # These patients take no part in any split. They are returned separately for the sensitivity analyses.
+        unknown = (df[ds["status"]] == outcome.ENDED).to_numpy()
+        info["unknown_outcome"] = df.loc[unknown, cols].astype(float)
+        df = df[~unknown].reset_index(drop=True)
+        info["analysed"], info["analysed_events"] = len(df), int(df[target].sum())
     if "status" in ds:
         info["status"] = df[ds["status"]].to_numpy()  # for sensitivity analyses of test results only; never a predictor
     return df[cols].astype(float), df[target].to_numpy(int), info
@@ -72,10 +79,10 @@ def outer_split(y, seed, fold, n_folds):
 class Preprocessor:
     """Imputation and scaling. Everything is learned in `fit`, which must only receive training patients."""
 
-    def __init__(self, ds, imputation="simple"):
-        if imputation not in ("simple", "iterative"):
-            raise ValueError(imputation)
-        self.ds, self.imputation = ds, imputation
+    def __init__(self, ds, imputation="simple", scaling="standard"):
+        if imputation not in ("simple", "iterative") or scaling not in ("standard", "robust"):
+            raise ValueError((imputation, scaling))
+        self.ds, self.imputation, self.scaling = ds, imputation, scaling
         self.cols, self.n_cont = feature_names(ds), len(ds["continuous"])
 
     def fit(self, X):
@@ -90,6 +97,9 @@ class Preprocessor:
         self.low_, self.high_ = X[self.cols].min(), X[self.cols].max()
         F = self.impute(X)
         self.mean_, self.sd_ = F.mean(), F.std(ddof=0).replace(0, 1)
+        self.centre_, self.scale_ = self.mean_, self.sd_
+        if self.scaling == "robust":                     # median and interquartile range, as in the manuscript
+            self.centre_, self.scale_ = F.median(), (F.quantile(.75) - F.quantile(.25)).replace(0, 1)
         c = F[self.ds["continuous"]]
         self.q05_, self.q95_ = c.quantile(.05), c.quantile(.95)
         return self
@@ -109,8 +119,8 @@ class Preprocessor:
         return X.fillna(self.fill_)
 
     def transform(self, X):
-        """Model inputs: z-scores."""
-        return ((self.impute(X) - self.mean_) / self.sd_).to_numpy()
+        """Model inputs: z-scores, or robust scores."""
+        return ((self.impute(X) - self.centre_) / self.scale_).to_numpy()
 
     def similarity_space(self, X, metric):
         """Coordinates and scikit-learn metric used to find similar patients."""

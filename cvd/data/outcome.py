@@ -38,6 +38,26 @@ def corrected(events):
     return (chd & early).to_numpy(int), status
 
 
+def censoring_weights(events):
+    """Weight of each patient for a ten-year outcome when follow-up may end early (inverse probability of censoring).
+
+    Death without CHD is a competing event: the ten-year status is then KNOWN to be "no CHD", so it is not censoring.
+    Only an early end of CHD follow-up in a living patient is censoring. Those patients get weight 0, and the others
+    1 / (chance of still being followed just before their event, death or day 3650), by Kaplan-Meier.
+    Assumes that ending follow-up early is unrelated to later CHD.
+    """
+    _, status = corrected(events)
+    ended, t = status == ENDED, np.minimum(events.TIMECHD.to_numpy(float), TEN_YEARS + 1)
+    before, w = 1.0, np.zeros(len(t))
+    for day in np.unique(t):
+        here = t == day
+        w[here & ~ended] = 1 / before                                # events count before censorings on the same day
+        leaving = (here & ended).sum()
+        if leaving:
+            before *= 1 - leaving / ((t > day).sum() + leaving)
+    return w
+
+
 def check_labels(original, new, status):
     """The two labels may differ only where the audit explained why."""
     original, new, status = (np.asarray(v) for v in (original, new, status))
