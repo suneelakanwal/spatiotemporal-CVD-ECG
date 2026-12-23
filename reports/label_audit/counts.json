@@ -1,0 +1,174 @@
+{
+ "csv_sha256": "2c0e57dc0361b420becf1facec0a054af06c420eae0ae2faf0fdc8591fadb018",
+ "ten_year_limit_days": 3650,
+ "1_source_fidelity": {
+  "published_counts_checked": 21,
+  "published_counts_equal": 21,
+  "published_example_rows_checked": 14,
+  "published_example_rows_equal": 14,
+  "second_copy": {
+   "sha256": "d97ba4bedf78de551bf4c26c1179094989f6f029bdd3c9c453a64dff58013ae2",
+   "rows": 11627,
+   "same_patients_and_examinations": true,
+   "fields_compared": 37,
+   "fields_with_any_difference": []
+  }
+ },
+ "2_eligibility": {
+  "first_examination": 4434,
+  "prevalent_CHD": 194,
+  "free_of_CHD": 4240,
+  "patients_in_csv": 4240,
+  "prevalent: ANYCHD is 1": 194,
+  "prevalent: TIMECHD is 0": 194,
+  "eligible: angina or MI already present": 0,
+  "eligible: TIMECHD is 0": 0,
+  "eligible: smallest TIMECHD": 26.0,
+  "extra positives if prevalent patients were kept": 194
+ },
+ "3_link": {
+  "predictor_profiles_unique_in_source": true,
+  "csv_patients_matched": 4240,
+  "same_order": true
+ },
+ "4_meaning_of_TIMECHD": {
+  "patients_with_ANYCHD_1": 1046,
+  "patients_with_ANYCHD_0": 3194,
+  "a_CHD_component_occurs_without_ANYCHD": 0,
+  "ANYCHD_1: TIMECHD later than a recorded component": 0,
+  "ANYCHD_1: component date equal to TIMECHD": 881,
+  "ANYCHD_1: no dated component, or TIMECHD earlier (silent MI, unstable angina)": 165,
+  "ANYCHD_0 and died: TIMECHD equals day of death": 821,
+  "ANYCHD_0 and died: TIMECHD differs from day of death": 3,
+  "ANYCHD_0 and alive: TIMECHD equals end of follow-up": 2338,
+  "ANYCHD_0 and alive: TIMECHD differs from end of follow-up": 32,
+  "largest_TIMECHD": 8766.0
+ },
+ "5_comparison": {
+  "existing": {
+   "positive": 644,
+   "negative": 3596
+  },
+  "corrected": {
+   "positive": 379,
+   "negative": 3861
+  },
+  "two_by_two": {
+   "existing_1_corrected_1": 379,
+   "existing_1_corrected_0": 265,
+   "existing_0_corrected_1": 0,
+   "existing_0_corrected_0": 3596,
+   "disagreements": 265,
+   "agreement": 0.9375
+  },
+  "genuine CHD within ten years": 379,
+  "died within ten years without CHD": 249,
+  "  of whom had a stroke within ten years": 39,
+  "CHD follow-up ended within ten years, no CHD, no death at that date": 16,
+  "  of whom known to be alive at ten years": 16,
+  "further deaths within ten years without CHD, labelled 0 (source dates conflict)": 2,
+  "deaths without CHD during the whole 24 years": 824,
+  "CHD after ten years": 667,
+  "no CHD and followed for ten years": 2929,
+  "existing_positive_that_are_not_CHD_percent": 41.149068322981364,
+  "disagreements_that_are_early_deaths_or_losses": 265,
+  "two_by_two_without_the_16_with_unknown_CHD_status": {
+   "existing_1_corrected_1": 379,
+   "existing_1_corrected_0": 249,
+   "existing_0_corrected_1": 0,
+   "existing_0_corrected_0": 3596,
+   "disagreements": 249,
+   "agreement": 0.9410511363636364
+  },
+  "day CHD follow-up ended for these 16, smallest / median / largest": [
+   754.0,
+   2308.0,
+   3647.0
+  ]
+ },
+ "6_rates_percent": {
+  "existing label": 15.188679245283017,
+  "corrected, the 16 counted as no CHD": 8.938679245283017,
+  "corrected, the 16 excluded": 8.972537878787879,
+  "cumulative incidence with death as competing event": 8.953514902351031
+ },
+ "7_choice_of_limit": {
+  "3640": {
+   "events": 379,
+   "existing label differs from TIMECHD <= limit": 3
+  },
+  "3650": {
+   "events": 379,
+   "existing label differs from TIMECHD <= limit": 0
+  },
+  "3652": {
+   "events": 379,
+   "existing label differs from TIMECHD <= limit": 0
+  },
+  "3653": {
+   "events": 379,
+   "existing label differs from TIMECHD <= limit": 0
+  },
+  "3660": {
+   "events": 379,
+   "existing label differs from TIMECHD <= limit": 3
+  }
+ },
+ "8_construction": {
+  "rules_tried": 133,
+  "rules_with_no_disagreement": [
+   "TIMECHD <= 3650, event field ignored"
+  ],
+  "best_ten": {
+   "TIMECHD <= 3650, event field ignored": 0,
+   "ANYCHD or DEATH occurred by day 3650": 18,
+   "ANGINA or ANYCHD or DEATH occurred by day 3650": 18,
+   "HOSPMI or ANYCHD or DEATH occurred by day 3650": 18,
+   "MI_FCHD or ANYCHD or DEATH occurred by day 3650": 18,
+   "ANGINA or MI_FCHD or DEATH occurred by day 3650": 64,
+   "ANGINA or HOSPMI or DEATH occurred by day 3650": 73,
+   "ANYCHD or STROKE or DEATH occurred by day 3650": 78,
+   "ANYCHD or CVD or DEATH occurred by day 3650": 78,
+   "ANGINA or CVD or DEATH occurred by day 3650": 87
+  },
+  "largest TIMECHD with label 1": 3647.0,
+  "smallest TIMECHD with label 0": 3655.0
+ },
+ "9_correction": {
+  "csv_columns": [
+   "male",
+   "age",
+   "education",
+   "currentSmoker",
+   "cigsPerDay",
+   "BPMeds",
+   "prevalentStroke",
+   "prevalentHyp",
+   "diabetes",
+   "totChol",
+   "sysBP",
+   "diaBP",
+   "BMI",
+   "heartRate",
+   "glucose",
+   "TenYearCHD"
+  ],
+  "event_or_date_columns_in_csv": [],
+  "positive_labels_whose_cause_the_csv_does_not_show": 644
+ },
+ "10_other_public_copies": {
+  "R4HCR": {
+   "rows": 4240,
+   "positives": 644,
+   "patients_matched": 4240,
+   "labels_different_from_our_csv": 0
+  },
+  "LSTbook": {
+   "rows": 4238,
+   "positives": 644,
+   "patients_matched": 4238,
+   "labels_different_from_our_csv": 0
+  }
+ },
+ "csv_unchanged": true
+}

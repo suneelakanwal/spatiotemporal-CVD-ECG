@@ -4,20 +4,22 @@
 
 ---
 
-**Subject:** Publication use of a file derived from the Framingham teaching dataset
+**Subject:** Request for approval to publish a methods demonstration using the Framingham teaching dataset
 
 Dear BioLINCC team,
 
-We are preparing a methods paper on predicting coronary heart disease. We used a public file from Kaggle (`aasheesh200/framingham-heart-study-dataset`, 4,240 rows, 16 columns), which names no source.
+We are preparing a paper on machine-learning methods for ten-year coronary heart disease (CHD) risk. We used a public file from Kaggle (`aasheesh200/framingham-heart-study-dataset`, 4,240 rows), which names no source.
 
-We have found that it matches the BioLINCC Framingham teaching dataset exactly: the first examination (PERIOD = 1), participants without prevalent CHD (PREVCHD = 0), for all 15 baseline variables. We are aware that your documentation describes the teaching data as inappropriate for publication.
+We have found that its participants and 15 baseline variables match the BioLINCC Framingham teaching dataset exactly (PERIOD = 1, PREVCHD = 0). We know that your documentation describes this dataset as inappropriate for publication.
 
-Could you please tell us:
+We also know that its use in one published methods paper was approved by NHLBI (request #7161, 11 March 2019; riskCommunicator, PLOS ONE 2022).
 
-1. Is there any circumstance in which results from this dataset, or a file derived from it, may appear in a peer-reviewed methods paper, for example as a clearly labelled demonstration?
-2. In the teaching data, does TIMECHD hold the end of follow-up for participants with ANYCHD = 0? The Kaggle outcome appears to have been made from TIMECHD alone, so it counts deaths and losses to follow-up as CHD.
-3. For a ten-year CHD prediction study with repeated examinations, is FHS-Cohort the right collection to request? What ethics approval is needed for researchers at [institution, country]?
-4. Were the baseline values in the teaching data altered, and if so, in what general way?
+Our questions:
+
+1. **Could we receive similar approval** to use the teaching dataset in a peer-reviewed methods paper? We would state that the data were altered for confidentiality, make no clinical claims, and share no participant-level data.
+2. If so, should we first request the dataset from you directly, and what acknowledgement or conditions would apply?
+3. Please confirm our reading of two fields: for participants with ANYCHD = 0, TIMECHD holds the end of CHD follow-up. The Kaggle outcome equals TIMECHD <= 3650 alone, so it marks 265 participants without a CHD event as positive. We would use ANYCHD = 1 and TIMECHD <= 3650 instead.
+4. If approval is not possible, is FHS-Cohort the right collection for this question, and what ethics approval would researchers at [institution, country] need?
 
 We have paused our analysis until we hear from you.
 

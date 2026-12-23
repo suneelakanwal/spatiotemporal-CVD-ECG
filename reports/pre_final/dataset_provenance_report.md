@@ -1,5 +1,7 @@
 # Dataset provenance and publication suitability
 
+> **Updated by the [outcome-label audit](../label_audit/outcome_label_audit.md).** It corrects one description below (the 16 patients) and adds a published precedent for approved use of these data.
+
 **Conclusions**
 
 1. **The source is established.** The cohort file is derived from the BioLINCC Framingham **teaching** dataset. All 4,240 patients match it on all 15 predictors, in the same order.
@@ -14,7 +16,7 @@ No model was trained for this report.
 
 | Step | Evidence | Status |
 |---|---|---|
-| Our file = Kaggle `aasheesh200/framingham-heart-study-dataset`, version 1, 19 April 2022 | identical SHA-256 `2c0e57dc…b018` | proven |
+| Our file = Kaggle `aasheesh200/framingham-heart-study-dataset`, version 1, 19 April 2022 | identical SHA-256 `2c0e57dc…b018`; download confirmed by the authors | proven |
 | A Hugging Face mirror of that page holds the same file | identical SHA-256 | proven |
 | Kaggle file = BioLINCC teaching data, first examination, without patients who already had CHD | 4,434 participants − 194 = 4,240; every predictor value and every missing value equal; same order | proven |
 | Who converted it, and how the outcome was made | the Kaggle page names no source | unknown; the rule is reconstructed in section 3 |
@@ -44,13 +46,13 @@ A draft enquiry is in `enquiry_to_biolincc.md`. It has **not** been sent.
 
 In the teaching data, `ANYCHD` records whether CHD occurred. `TIMECHD` records the day of the first CHD event **or, if there was none, the day follow-up ended**.
 
-The rule "`TIMECHD` is at most 3,650 days", ignoring `ANYCHD`, reproduces `TenYearCHD` for **all 4,240 patients with no disagreement**. The column therefore also counts people who died of something else or were lost to follow-up.
+The rule "`TIMECHD` is at most 3,650 days", ignoring `ANYCHD`, reproduces `TenYearCHD` for **all 4,240 patients with no disagreement**. The column therefore also counts people who died of something else or whose CHD follow-up ended early.
 
 | Patients labelled 1 | Number |
 |---|---|
 | CHD event within ten years | 379 |
 | No CHD; died within ten years (39 of them had a stroke) | 249 |
-| No CHD; lost to follow-up within ten years | 16 |
+| No CHD; CHD follow-up ended within ten years (all known alive at ten years) | 16 |
 | **Total** | **644** |
 
 **Consequences**
