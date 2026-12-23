@@ -176,6 +176,12 @@ cython_debug/
 # Data, credentials and confidential material never belong in this public repository
 *.csv
 !docs/*.csv
+!reports/gate3/runtime_summary.csv
+!reports/gate3/model_diagnostics.csv
+framingham*.csv
+*predictions*.csv
+.env*
+results/gate3*/
 kaggle.json
 audit/
 results/framingham*/

@@ -1,0 +1,99 @@
+{
+ "purpose": "Gate 3 validation-only pilot; not a final result",
+ "verified_commit": "2beffbf721078074f8fd0eb71da7f18d66dae6aa",
+ "branch": "gate3/framingham-real-data-pilot",
+ "code_sha256": "1b8a2728ce2a206bbfd2b1121213b731b70af48cf6b9f19c565c788825212796",
+ "config_sha256": "95bf3ffabb0fdb480864072ca3d130b6144a2c7887fc1390e20024b275a8f599",
+ "data_sha256": "2c0e57dc0361b420becf1facec0a054af06c420eae0ae2faf0fdc8591fadb018",
+ "tests_on_verified_commit": {
+  "passed": 119,
+  "failed": 0
+ },
+ "seeds": {
+  "outer": 101,
+  "outer_folds": [
+   0,
+   1
+  ],
+  "inner_split": "outer seed x 100 + outer fold",
+  "model": "inner split seed x 10 + inner fold"
+ },
+ "run": {
+  "started_utc": "2026-12-23T15:06:55+00:00",
+  "wall_seconds": 367.4,
+  "exit_code": 0,
+  "peak_memory_all_processes_mb": 4162,
+  "peak_memory_one_process_mb": 915
+ },
+ "hardware": {
+  "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+  "cores": 4,
+  "memory_gb": 15.7,
+  "gpu": null
+ },
+ "python": "3.13.18",
+ "platform": "Linux-6.18.44-fc-v5705-x86_64-with-glibc2.39",
+ "packages": {
+  "numpy": "2.5.5",
+  "pandas": "3.1.2",
+  "scipy": "1.18.1",
+  "scikit-learn": "1.10.0",
+  "imbalanced-learn": "0.14.2",
+  "torch": "2.16.0",
+  "joblib": "1.6.0",
+  "matplotlib": "3.11.2",
+  "pyyaml": "6.0.5",
+  "statsmodels": "0.15.0",
+  "pytest": "9.2.0",
+  "pytest-xdist": "3.9.0"
+ },
+ "outer_test": {
+  "patients_used": 0,
+  "forbidden_files_found": 0,
+  "protocol_lock_exists": false
+ },
+ "repeat": {
+  "selections_repeated": 12,
+  "byte_identical_prediction_files": 12
+ },
+ "private_pilot_files_sha256": {
+  "config.yaml": "906e9f0758602465b6aec15af7e98113d242b9bbced2d0ca5d5602b71e9ebd7f",
+  "figures/pilot_learning_curves.eps": "64139f343e5a1307f68ee85919f5500a82d110e81f800261c212a2de2c62dabc",
+  "figures/pilot_learning_curves.png": "b2a8f6ae97dad272b2fa90c718d7e62b22505b13575292789c86ae59ce04b9a7",
+  "runs/fusion_fixed/seed101_fold0/inner_history.csv": "b6a4685632f56bd13e74b438c82cb363b0453dedbe313abf689c97b46fc740a2",
+  "runs/fusion_fixed/seed101_fold0/inner_predictions.csv": "23c9905caf0c03a56eea8d9fa1d8b774f8e68cd23d2b2f973c6bac5e4e2e5ca0",
+  "runs/fusion_fixed/seed101_fold0/selection.json": "638e8fcc42d1c853084b6e29bd175a64750b2636937635893157646908374185",
+  "runs/fusion_fixed/seed101_fold1/inner_history.csv": "c72029f81cd7145365a0ef092e953435f45e9cca374a29d770593b186a7bf8bb",
+  "runs/fusion_fixed/seed101_fold1/inner_predictions.csv": "139566adc094fceb45c0d61a398024951515ed436fddd0b29e5dd55d6647b75f",
+  "runs/fusion_fixed/seed101_fold1/selection.json": "7fde2eca6312404b7dfc84a56bc84eda5b6b19e8f89799e00f34d444433f2bec",
+  "runs/gat/seed101_fold0/inner_history.csv": "ea1f99120927fa9118cb94fe30cad0d873ca6b9e613d402fc131fafb917cdf56",
+  "runs/gat/seed101_fold0/inner_predictions.csv": "3b65e775d77ee05af07fd96908ca25598020410ce1bfbe8c4fcb3767b6723fe4",
+  "runs/gat/seed101_fold0/selection.json": "8604be7a595037d0d54b2a341f5e3a6654fa09e6cf58905e66c38e777ae47ab0",
+  "runs/gat/seed101_fold1/inner_history.csv": "d82c23dd2d47fe5ead386b694e0d32f55d32dcd936e05388183c530ccda52c4d",
+  "runs/gat/seed101_fold1/inner_predictions.csv": "8dc68c76a5c3858e0c82e8c3041950df2060e144208802305ac6dbbf2e79e90d",
+  "runs/gat/seed101_fold1/selection.json": "56ce7f4ec31e1b816f2eb93f4fd7eaf910e57126826f0076528308dd07827dd4",
+  "runs/grad_boosting/seed101_fold0/inner_predictions.csv": "729ef28b198b39f426cc93bef84d00d83ee619825a150aab7711772287cf8653",
+  "runs/grad_boosting/seed101_fold0/selection.json": "b82f623b5763dcd56fd7e88b16481a4f895232243153bef0b2a31d49c57b5350",
+  "runs/grad_boosting/seed101_fold1/inner_predictions.csv": "6b4ef3c9851a07e24b9984b1bd74abc4ce2d7d11dea9ee079207f0d2376e8f77",
+  "runs/grad_boosting/seed101_fold1/selection.json": "d8dcd5afaaa1330269051781c0098f75bf0841bf57c9621b67ad2c5ea49d1b5b",
+  "runs/logreg/seed101_fold0/inner_predictions.csv": "b0d2aec7190e8146f7e41e87d2c319d37ab35a757f3fda2fde95ae62e01d46a1",
+  "runs/logreg/seed101_fold0/selection.json": "c0b6b2e91838254d8f38042a0f3b583def0e84fa27c1e995e6ac55e318119cd9",
+  "runs/logreg/seed101_fold1/inner_predictions.csv": "b990ac364e69f907f6940b9174dd23ed2f3dc1aac58696f75f2c520d286f6dee",
+  "runs/logreg/seed101_fold1/selection.json": "ca13d9714a7518077e73c5afd99645113e76cfa30ca109e18ed808d7d268c556",
+  "runs/mlp/seed101_fold0/inner_history.csv": "ea3170ff47c72377fb0bb42aac56a1b8b8ec3f1d149b084b2dac0b044f12698c",
+  "runs/mlp/seed101_fold0/inner_predictions.csv": "fdf1d85a65190237d2d48f2b759a1b3cd8165e2abebf6f179306c29821a4bae7",
+  "runs/mlp/seed101_fold0/selection.json": "2952b2c0721b37b4db54bda151639a33bc10f9e56f02bab9503c0de37daba346",
+  "runs/mlp/seed101_fold1/inner_history.csv": "fb91101974491bb5a5c67ab00897fe0f3ba08bc3abe304d12f14f34efc7ef804",
+  "runs/mlp/seed101_fold1/inner_predictions.csv": "75c73ac3c650a407fc1741fd8083702ba155e73cc6fd26d05e6f731efb456889",
+  "runs/mlp/seed101_fold1/selection.json": "6fc78037cfb0390ef51c519e9a4ee378d5fcfd80646cc795f5331d76630d09f7",
+  "runs/scalar_gate/seed101_fold0/inner_history.csv": "bd107eea2237798b807a0266eac102feb784e758f2a4959fa8694696595be536",
+  "runs/scalar_gate/seed101_fold0/inner_predictions.csv": "b89af541160fd49c14ccbe6ea2c42eaa692a23acadf144cbb8ebefa28cccd894",
+  "runs/scalar_gate/seed101_fold0/selection.json": "c071b852752f83996eb8c9508138fce7c62b542a5cffb281964f4ff83b82c7cc",
+  "runs/scalar_gate/seed101_fold1/inner_history.csv": "6fdce53f6be27bbadb0f9a22e6c7ce187ba05df9e0cb5fcffe5fa4bacc89758c",
+  "runs/scalar_gate/seed101_fold1/inner_predictions.csv": "c6f1026ce3687ee4856e09d3794543e99962ae5289a2fc02aa42d22a11acfdc6",
+  "runs/scalar_gate/seed101_fold1/selection.json": "da7acb4c1a81363e32bfa2f6c4861f018be1a7d84269d0c6f3d3b32d338d1453",
+  "stage.json": "007e6b98bc7daf29bc8ebcc5b71953474fa9fdb3c3132602ee2c4266fc0bce66",
+  "tables/pilot.csv": "41c4bdcdcf9c63a3d8225a047edfb864602324fddcecf463093468e192c195c4"
+ },
+ "note": "Private files hold patient-level predictions or inner scores and are not in this repository."
+}

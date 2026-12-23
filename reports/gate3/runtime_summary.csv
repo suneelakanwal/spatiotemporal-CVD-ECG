@@ -1,0 +1,13 @@
+model,outer_fold,inner_fits,seconds,seconds_per_fit,peak_memory_mb_one_process
+logreg,0,25,0.55,0.02,652
+logreg,1,25,0.59,0.02,653
+grad_boosting,0,30,3.93,0.13,658
+grad_boosting,1,30,4.14,0.14,658
+mlp,0,20,6.45,0.32,822
+mlp,1,20,12.28,0.61,821
+gat,0,30,196.45,6.55,945
+gat,1,30,213.83,7.13,948
+fusion_fixed,0,20,55.03,2.75,860
+fusion_fixed,1,20,88.85,4.44,890
+scalar_gate,0,20,58.02,2.9,864
+scalar_gate,1,20,124.46,6.22,892
