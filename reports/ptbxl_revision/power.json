@@ -1,0 +1,33 @@
+{
+ "recordings": 2198,
+ "patients": 1904,
+ "simulations": 600,
+ "true_macro_auroc": 0.9,
+ "coverage_simulation_error": 0.0174,
+ "by_correlation_of_model_errors": {
+  "0.5": {
+   "coverage_macro_auroc_95": 0.9583,
+   "coverage_difference_95": 0.94,
+   "typical_half_width_macro_auroc": 0.007,
+   "typical_half_width_difference": 0.0075,
+   "difference_with_80_percent_power_primary": 0.0108,
+   "difference_with_80_percent_power_strictest_holm_step": 0.013
+  },
+  "0.8": {
+   "coverage_macro_auroc_95": 0.9233,
+   "coverage_difference_95": 0.9567,
+   "typical_half_width_macro_auroc": 0.0069,
+   "typical_half_width_difference": 0.005,
+   "difference_with_80_percent_power_primary": 0.0075,
+   "difference_with_80_percent_power_strictest_holm_step": 0.0088
+  },
+  "0.95": {
+   "coverage_macro_auroc_95": 0.9367,
+   "coverage_difference_95": 0.965,
+   "typical_half_width_macro_auroc": 0.007,
+   "typical_half_width_difference": 0.0026,
+   "difference_with_80_percent_power_primary": 0.0037,
+   "difference_with_80_percent_power_strictest_holm_step": 0.0045
+  }
+ }
+}

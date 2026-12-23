@@ -189,3 +189,9 @@ results/framingham*/
 *.rda
 riskCommunicator*/
 riskCommunicator*.tar.gz
+
+# PTB-XL: downloaded from PhysioNet, never committed
+*.npy
+ptbxl_database.csv
+scp_statements.csv
+ptb-xl*.zip

@@ -1,0 +1,75 @@
+{
+ "version": "1.0.3",
+ "recordings": 21799,
+ "patients": 18869,
+ "signal_files_checked": 43598,
+ "windows_per_recording": 9,
+ "split": {
+  "train": {
+   "recordings": 17418,
+   "patients": 15023,
+   "multi_label": {
+    "NORM": 7596,
+    "MI": 4379,
+    "STTC": 4186,
+    "CD": 3907,
+    "HYP": 2119
+   },
+   "no_superclass": 334,
+   "exactly_one": {
+    "NORM": 7243,
+    "MI": 2043,
+    "STTC": 1903,
+    "CD": 1353,
+    "HYP": 415
+   },
+   "normal_only": 7243,
+   "windows": 156762,
+   "windows_outside_limits": 8
+  },
+  "validation": {
+   "recordings": 2183,
+   "patients": 1942,
+   "multi_label": {
+    "NORM": 955,
+    "MI": 540,
+    "STTC": 528,
+    "CD": 495,
+    "HYP": 268
+   },
+   "no_superclass": 37,
+   "exactly_one": {
+    "NORM": 914,
+    "MI": 233,
+    "STTC": 255,
+    "CD": 171,
+    "HYP": 64
+   },
+   "normal_only": 914,
+   "windows": 19647,
+   "windows_outside_limits": 7
+  },
+  "test": {
+   "recordings": 2198,
+   "patients": 1904,
+   "multi_label": {
+    "NORM": 963,
+    "MI": 550,
+    "STTC": 521,
+    "CD": 496,
+    "HYP": 262
+   },
+   "no_superclass": 40,
+   "exactly_one": {
+    "NORM": 912,
+    "MI": 256,
+    "STTC": 242,
+    "CD": 184,
+    "HYP": 56
+   },
+   "normal_only": 912,
+   "windows": 19782,
+   "windows_outside_limits": 0
+  }
+ }
+}

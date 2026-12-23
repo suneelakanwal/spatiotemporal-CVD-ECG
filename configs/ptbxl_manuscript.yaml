@@ -1,0 +1,16 @@
+# PTB-XL 1.0.3, manuscript architecture. Data section only: models and comparisons are added after the protocol is approved.
+dataset:
+  version: 1.0.3
+  sampling_rate: 100
+  folds: {train: [1, 2, 3, 4, 5, 6, 7, 8], validation: [9], test: [10]}
+  primary_task: multi_label       # five independent sigmoid outputs, all recordings
+  secondary_task: single_label    # softmax over five classes, only recordings with exactly one superclass
+preprocessing:
+  band_hz: [0.5, 40]
+  window_seconds: 2
+  stride_seconds: 1
+  amplitude_limits_mv: [0.05, 5.0]   # SD over the whole 12-lead raw segment; training windows only
+  noise_mv: 0.01                     # training windows only
+  lead_features: mean and SD of the filtered signal, before z-scoring
+network: {hidden: 32, dropout: 0.3}
+training: {optimiser: adamw, lr: 0.001, weight_decay: 0.0001, batch: 32, max_epochs: 50, primary_loss: focal_bce, secondary_loss: cross_entropy}
