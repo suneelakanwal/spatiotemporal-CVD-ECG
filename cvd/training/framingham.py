@@ -190,6 +190,12 @@ def prepare(cfg, name, hp, X_fit, y_fit, held, seed):
 
 # ---------------------------------------------------------------- step 1: selection
 
+def fit_calibration(y, score):
+    """Platt scaling from inner out-of-fold scores: slope and intercept of P(y=1) on the log-odds scale."""
+    platt = LogisticRegression(C=1e6).fit(np.asarray(score)[:, None], y)
+    return float(platt.coef_[0, 0]), float(platt.intercept_[0])
+
+
 def choose_thresholds(y, p, ev):
     """Three operating points, from inner out-of-fold probabilities. A patient is flagged when p >= threshold."""
     fpr, tpr, thr = (v[1:] for v in roc_curve(y, p, drop_intermediate=False))  # element 0 is "flag nobody"
@@ -237,8 +243,7 @@ def select(cfg, name, seed, fold, X_train, y_train, data_sha, out):
         if best is None or np.mean(aucs) > best[0]:
             best = (np.mean(aucs), hp, oof, epochs)
     _, hp, oof, epochs = best
-    platt = LogisticRegression(C=1e6).fit(oof[:, None], y_train)
-    a, b = float(platt.coef_[0, 0]), float(platt.intercept_[0])
+    a, b = fit_calibration(y_train, oof)
     p = 1 / (1 + np.exp(-(a * oof + b)))
     pd.DataFrame({"row_id": X_train.index, "y_true": y_train, "score": oof, "prob": p}).to_csv(
         folder / "inner_predictions.csv", index=False)
