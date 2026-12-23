@@ -185,3 +185,7 @@ results/gate3*/
 kaggle.json
 audit/
 results/framingham*/
+# Event source used to build the corrected outcome (patient-level)
+*.rda
+riskCommunicator*/
+riskCommunicator*.tar.gz

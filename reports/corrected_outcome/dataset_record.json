@@ -1,0 +1,131 @@
+{
+ "source_file": {
+  "url": "https://www.kaggle.com/datasets/aasheesh200/framingham-heart-study-dataset/data",
+  "version": 1,
+  "obtained": "downloaded by the authors from this publicly accessible page",
+  "licence_shown_on_kaggle": "Unknown",
+  "publication_permission": "not obtained; open question with BioLINCC",
+  "sha256": "2c0e57dc0361b420becf1facec0a054af06c420eae0ae2faf0fdc8591fadb018",
+  "bytes": 191803,
+  "rows": 4240,
+  "columns": 16,
+  "duplicate_rows": 0,
+  "rows_with_any_missing_value": 582,
+  "fields": {
+   "male": {
+    "dtype": "int64",
+    "missing": 0,
+    "missing_percent": 0.0
+   },
+   "age": {
+    "dtype": "int64",
+    "missing": 0,
+    "missing_percent": 0.0
+   },
+   "education": {
+    "dtype": "float64",
+    "missing": 105,
+    "missing_percent": 2.48
+   },
+   "currentSmoker": {
+    "dtype": "int64",
+    "missing": 0,
+    "missing_percent": 0.0
+   },
+   "cigsPerDay": {
+    "dtype": "float64",
+    "missing": 29,
+    "missing_percent": 0.68
+   },
+   "BPMeds": {
+    "dtype": "float64",
+    "missing": 53,
+    "missing_percent": 1.25
+   },
+   "prevalentStroke": {
+    "dtype": "int64",
+    "missing": 0,
+    "missing_percent": 0.0
+   },
+   "prevalentHyp": {
+    "dtype": "int64",
+    "missing": 0,
+    "missing_percent": 0.0
+   },
+   "diabetes": {
+    "dtype": "int64",
+    "missing": 0,
+    "missing_percent": 0.0
+   },
+   "totChol": {
+    "dtype": "float64",
+    "missing": 50,
+    "missing_percent": 1.18
+   },
+   "sysBP": {
+    "dtype": "float64",
+    "missing": 0,
+    "missing_percent": 0.0
+   },
+   "diaBP": {
+    "dtype": "float64",
+    "missing": 0,
+    "missing_percent": 0.0
+   },
+   "BMI": {
+    "dtype": "float64",
+    "missing": 19,
+    "missing_percent": 0.45
+   },
+   "heartRate": {
+    "dtype": "float64",
+    "missing": 1,
+    "missing_percent": 0.02
+   },
+   "glucose": {
+    "dtype": "float64",
+    "missing": 388,
+    "missing_percent": 9.15
+   },
+   "TenYearCHD": {
+    "dtype": "int64",
+    "missing": 0,
+    "missing_percent": 0.0
+   }
+  }
+ },
+ "event_source": {
+  "file": "riskCommunicator 1.0.1 (CRAN), data/framingham.rda",
+  "sha256": "8fdd578ae462f823bf737f451d8a98227c35cb2dbd6390cf2df3b3fa97050f56",
+  "use": "PERIOD and PREVCHD for eligibility, the 15 predictors for matching, ANYCHD, TIMECHD, DEATH and TIMEDTH for the outcome"
+ },
+ "definition": "PERIOD == 1 and PREVCHD == 0; ANYCHD == 1 and TIMECHD <= 3650",
+ "derived_file": {
+  "sha256": "bf94df16666bd472afc3a00fc0329b11313adf96bfeb221d7e167a023ce69c87",
+  "rows": 4240,
+  "added_columns": [
+   "CHD10_corrected",
+   "CHD10_status"
+  ],
+  "location": "private, never committed"
+ },
+ "labels": {
+  "original_positive": 644,
+  "corrected_positive": 379,
+  "disagreements": 265,
+  "original_1_corrected_0": 265,
+  "original_0_corrected_1": 0,
+  "disagreements_by_reason": {
+   "died_without_chd": 249,
+   "chd_followup_ended_early": 16
+  },
+  "status": {
+   "no_chd_at_10y": 2929,
+   "chd_after_10y": 667,
+   "chd_within_10y": 379,
+   "died_without_chd": 249,
+   "chd_followup_ended_early": 16
+  }
+ },
+ "source_unchanged_after_build": true
+}

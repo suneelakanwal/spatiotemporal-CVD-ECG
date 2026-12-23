@@ -314,6 +314,8 @@ def run_test(cfg, name, seed, fold, X, y, info, out, lock):
         raise RuntimeError("non-finite predictions")
     pred = pd.DataFrame({"row_id": test, "y_true": y[test], "score": score, "prob": prob,
                          "complete_record": X_test.notna().all(axis=1).to_numpy().astype(int)})
+    if "status" in info:
+        pred["status"] = info["status"][test]
     for t, v in sel["thresholds"].items():
         pred[f"flag_{t}"] = (prob >= v).astype(int)
     if w is not None:

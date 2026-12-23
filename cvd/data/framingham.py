@@ -8,6 +8,8 @@ from sklearn.experimental import enable_iterative_imputer  # noqa: F401
 from sklearn.impute import IterativeImputer
 from sklearn.model_selection import StratifiedKFold
 
+from cvd.data import outcome
+
 
 def feature_names(ds):
     return ds["continuous"] + ds["ordinal"] + ds["binary"]
@@ -17,20 +19,28 @@ def load(path, ds):
     """Read the CSV and stop on any mismatch. There is no fallback to generated data or labels."""
     df = pd.read_csv(path)
     cols, target = feature_names(ds), ds["target"]
-    if set(df.columns) != set(cols + [target]):
-        raise ValueError(f"unexpected columns: {sorted(set(df.columns) ^ set(cols + [target]))}")
+    if set(cols) & (outcome.AFTER_BASELINE | {target}):
+        raise ValueError(f"used as a predictor but known only after baseline: {sorted(set(cols) & (outcome.AFTER_BASELINE | {target}))}")
+    labels = [target] + [ds[k] for k in ("original_label", "status") if k in ds]
+    if set(df.columns) != set(cols + labels):
+        raise ValueError(f"unexpected columns: {sorted(set(df.columns) ^ set(cols + labels))}")
     if df[target].isna().any() or set(df[target].unique()) != {0, 1}:
         raise ValueError(f"{target} must contain only 0 and 1, both present, none missing")
     for c in ds["binary"]:
         if not set(df[c].dropna().unique()) <= {0, 1}:
             raise ValueError(f"{c} is not binary")
+    if "original_label" in ds:
+        outcome.check_labels(df[ds["original_label"]], df[target], df[ds["status"]])
+    digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
     exp = ds.get("expected")
     if exp:
-        problems = []
+        problems = [f"sha256 {digest}"] if exp.get("sha256", digest) != digest else []
         if len(df) != exp["rows"]:
             problems.append(f"rows {len(df)} != {exp['rows']}")
         if int(df[target].sum()) != exp["events"]:
             problems.append(f"events {int(df[target].sum())} != {exp['events']}")
+        if "original_events" in exp and int(df[ds["original_label"]].sum()) != exp["original_events"]:
+            problems.append("original label count differs")
         for c in cols:
             if int(df[c].isna().sum()) != exp["missing"].get(c, 0):
                 problems.append(f"missing {c}: {int(df[c].isna().sum())} != {exp['missing'].get(c, 0)}")
@@ -40,12 +50,14 @@ def load(path, ds):
         if problems:
             raise ValueError("this is not the expected Framingham file: " + "; ".join(problems))
     info = {
-        "sha256": hashlib.sha256(open(path, "rb").read()).hexdigest(),
+        "sha256": digest,
         "rows": len(df), "events": int(df[target].sum()),
         "duplicate_rows": int(df.duplicated().sum()),
         "missing": {c: int(n) for c, n in df[cols].isna().sum().items() if n},
         "verified_against_expected": bool(exp),
     }
+    if "status" in ds:
+        info["status"] = df[ds["status"]].to_numpy()  # for sensitivity analyses of test results only; never a predictor
     return df[cols].astype(float), df[target].to_numpy(int), info
 
 

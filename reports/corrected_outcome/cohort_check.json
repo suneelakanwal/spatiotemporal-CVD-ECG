@@ -1,0 +1,67 @@
+{
+ "file": {
+  "sha256": "bf94df16666bd472afc3a00fc0329b11313adf96bfeb221d7e167a023ce69c87",
+  "rows": 4240,
+  "events": 379,
+  "duplicate_rows": 0,
+  "missing": {
+   "cigsPerDay": 29,
+   "totChol": 50,
+   "BMI": 19,
+   "heartRate": 1,
+   "glucose": 388,
+   "education": 105,
+   "BPMeds": 53
+  },
+  "verified_against_expected": true
+ },
+ "predictors": [
+  "age",
+  "cigsPerDay",
+  "totChol",
+  "sysBP",
+  "diaBP",
+  "BMI",
+  "heartRate",
+  "glucose",
+  "education",
+  "male",
+  "currentSmoker",
+  "BPMeds",
+  "prevalentStroke",
+  "prevalentHyp",
+  "diabetes"
+ ],
+ "event_rate": 0.08939,
+ "negatives_per_event": 10.19,
+ "references_without_skill": {
+  "auprc": 0.0894,
+  "brier": 0.0814,
+  "accuracy_flagging_nobody": 0.9106
+ },
+ "outer_folds": 25,
+ "inner_folds": 125,
+ "patients_shared_between_partitions": 0,
+ "events_per_outer_test_fold": [
+  75,
+  76
+ ],
+ "events_per_inner_validation_fold": [
+  60,
+  61
+ ],
+ "events_per_inner_fitting_set": [
+  242,
+  244
+ ],
+ "early_deaths_per_outer_test_fold": [
+  33,
+  61
+ ],
+ "unknown_status_per_outer_test_fold": [
+  1,
+  5
+ ],
+ "events_missed_per_test_fold_at_80_percent_sensitivity": 15.2,
+ "event_rate_if_all_unknown_patients_had_chd": 0.09316
+}

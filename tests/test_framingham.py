@@ -18,13 +18,14 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from cvd import protocol  # noqa: E402
 from cvd.data import framingham as data  # noqa: E402
+from cvd.data import outcome as oc  # noqa: E402
 from cvd.evaluation import framingham as ev  # noqa: E402
 from cvd.graphs.knn import build_neighbours  # noqa: E402
 from cvd.models.framingham import GATLayer, RiskNet  # noqa: E402
 from cvd.training import framingham as tr  # noqa: E402
 
 torch.set_num_threads(1)
-CFG = yaml.safe_load(open(ROOT / "configs/framingham.yaml"))
+CFG = yaml.safe_load(open(ROOT / "configs/framingham_corrected.yaml"))
 FAST = copy.deepcopy(CFG)
 FAST["dataset"]["expected"] = None
 FAST["network"].update(max_epochs=40, patience=8)
@@ -45,9 +46,15 @@ def artificial(n=600, seed=0, signal=1.0):
         d[c] = r.integers(0, 2, n)
     d["cigsPerDay"] = np.where(d.currentSmoker == 1, r.integers(1, 40, n), 0)
     p = 1 / (1 + np.exp(1.7 - signal * (d.age - 50) / 10))
-    d["TenYearCHD"] = (r.random(n) < p).astype(int)
+    y = (r.random(n) < p).astype(int)
     d.loc[r.choice(n, n // 10, False), "glucose"] = np.nan
-    return d
+    return add_labels(d, y, r)
+
+
+def add_labels(d, y, r):
+    """Outcome, its reason, and the original label with its known fault, as in the real file."""
+    status = np.where(y == 1, oc.CHD, r.choice([oc.NONE, oc.LATER, oc.DIED, oc.ENDED], len(d), p=[.7, .2, .07, .03]))
+    return d.assign(TenYearCHD=np.isin(status, (oc.CHD, *oc.FALSE_POSITIVE)).astype(int), CHD10_corrected=y, CHD10_status=status)
 
 
 def cohort(tmp, **kw):
@@ -81,10 +88,10 @@ def test_wrong_file_or_missing_labels_stop_the_run(tmp_path):
     d.to_csv(f, index=False)
     with pytest.raises(ValueError, match="not the expected"):
         data.load(f, CFG["dataset"])
-    d.drop(columns="TenYearCHD").to_csv(f, index=False)
+    d.drop(columns="CHD10_corrected").to_csv(f, index=False)
     with pytest.raises(ValueError, match="unexpected columns"):
         data.load(f, DS)
-    d.assign(TenYearCHD=np.nan).to_csv(f, index=False)
+    d.assign(CHD10_corrected=np.nan).to_csv(f, index=False)
     with pytest.raises(ValueError):
         data.load(f, DS)
 
@@ -611,7 +618,7 @@ def test_pilot_produces_no_test_output(tmp_path):
     assert r.returncode == 0, r.stderr
     names = {p.name for p in (tmp_path / "p").rglob("*") if p.is_file()}
     assert not names & {"predictions.csv", "run.json", "robustness.csv", "split.npz", "checkpoint.pt", "checkpoint.joblib"}
-    y = artificial().TenYearCHD.to_numpy()
+    y = artificial().CHD10_corrected.to_numpy()
     for f in FAST["pilot"]["folds"]:
         _, test = data.outer_split(y, 101, f, 5)
         for m in FAST["pilot"]["models"]:
@@ -645,6 +652,6 @@ def test_final_pipeline_end_to_end(tmp_path):
     assert all(np.isclose(sum(m[n, f"youden.{k}"] for k in ("tp", "fp", "fn", "tn")), 600) for n in cfg["models"])
     c = pd.read_csv(tmp_path / "o/tables/comparisons.csv")
     assert (c.role == "primary").sum() == 1 and (c.role == "secondary").sum() == 3
-    assert len(pd.read_csv(tmp_path / "o/tables/robustness.csv")) == 5 * 7
+    assert len(pd.read_csv(tmp_path / "o/tables/robustness.csv")) == 5 * 9
     boxes = {next(ln for ln in open(p, errors="ignore") if ln.startswith("%%BoundingBox")) for p in (tmp_path / "o/figures").glob("*.eps")}
     assert boxes == {"%%BoundingBox: 0 0 576 432\n"}

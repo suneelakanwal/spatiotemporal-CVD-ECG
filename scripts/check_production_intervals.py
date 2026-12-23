@@ -80,9 +80,12 @@ def main():
     ap.add_argument("--cohorts", type=int, default=400)
     ap.add_argument("--jobs", type=int, default=-1)
     ap.add_argument("--out")
+    ap.add_argument("--raw", help="also save one row per artificial cohort")
     a = ap.parse_args()
     t0 = time.time()
     d = pd.concat(Parallel(a.jobs)(delayed(cohort)(i, s) for s in ("different", "equal") for i in range(a.cohorts)))
+    if a.raw:
+        d.to_csv(a.raw, index=False)
     keys = ["scenario", "model", "metric", "interval", "level"]
     d["target"] = d.groupby(keys)["true"].transform("mean")
     d.loc[(d.scenario == "equal") & (d.model == "A - B"), "target"] = 0.0

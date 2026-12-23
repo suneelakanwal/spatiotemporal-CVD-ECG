@@ -11,6 +11,7 @@ import numpy as np
 import pandas as pd
 from scipy import stats
 
+from cvd.data import outcome
 from cvd.figures import BLUE, INK, MUTED, ORANGE, plt, save
 from cvd.training.framingham import run_dir
 
@@ -232,9 +233,13 @@ def report(cfg, out, models, seeds):
     M = metrics.set_index(["model", "metric"])
     cell = lambda m, k: "{estimate:.3f} ({ci_low:.3f} to {ci_high:.3f})".format(**M.loc[(m, k)])
     warn = "" if all(x["data_verified"] for x in meta) else "**TEST DATA, NOT THE FRAMINGHAM COHORT. DO NOT REPORT THESE NUMBERS.**\n\n"
+    rate = float(np.concatenate([d.y_true for (s, _), d in preds[models[0]].items() if s == seeds[0]]).mean())
     L = [warn + f"{n} patients, {len(seeds)} repeats of {ev['outer_folds']} outer folds. Brackets are 95% "
          "patient-bootstrap intervals adjusted for variation between repeats (a heuristic). They describe the models "
-         "and thresholds fitted in this cohort. For threshold metrics they are too narrow for new cohorts.\n", "## Discrimination and calibration\n",
+         "and thresholds fitted in this cohort. For threshold metrics they are too narrow for new cohorts.\n",
+         f"Event rate {100 * rate:.1f}%. References for a model with no skill: AUROC 0.500, AUPRC {rate:.3f}, Brier score "
+         f"{rate * (1 - rate):.3f}. Flagging nobody would be {100 * (1 - rate):.1f}% accurate, so accuracy is not reported here.\n",
+         "## Discrimination and calibration\n",
          "| Model | AUROC | SD between repeats | AUPRC | Brier | Calibration slope | Calibration intercept |", "|" + "---|" * 7]
     L += [f"| {m} | {cell(m, 'auroc')} | {repeat_sd[m]:.4f} | {cell(m, 'auprc')} | {cell(m, 'brier')} | "
           f"{cell(m, 'calibration_slope')} | {cell(m, 'calibration_intercept')} |" for m in models]
@@ -253,6 +258,11 @@ def report(cfg, out, models, seeds):
     return metrics, comp
 
 
+# Same models and scores; only the patients counted as "no CHD" change.
+STATUS_CHECKS = {"without_patients_of_unknown_10y_status": [outcome.ENDED],
+                 "without_early_deaths_and_unknown_status": [outcome.DIED, outcome.ENDED]}
+
+
 def robustness(cfg, out, models, seeds, preds):
     rows = []
     for m in (m for m in models if m in cfg["robustness"]["models"]):
@@ -263,6 +273,10 @@ def robustness(cfg, out, models, seeds, preds):
             c = d.complete_record.to_numpy() == 1
             acc.setdefault("unchanged", []).append(w_auroc(y, d.score.to_numpy(), one)[0])
             acc.setdefault("complete_records_only", []).append(w_auroc(y[c], d.score.to_numpy()[c], one[:, c])[0])
+            if "status" in d:
+                for k, drop in STATUS_CHECKS.items():
+                    use = ~d.status.isin(drop).to_numpy()
+                    acc.setdefault(k, []).append(w_auroc(y[use], d.score.to_numpy()[use], one[:, use])[0])
             for k in r.columns[2:]:
                 acc.setdefault(k, []).append(w_auroc(y, r[k].to_numpy(), one)[0])
         rows += [{"model": m, "test_inputs": k, "auroc": np.mean(v), "change": np.mean(v) - np.mean(acc["unchanged"])} for k, v in acc.items()]

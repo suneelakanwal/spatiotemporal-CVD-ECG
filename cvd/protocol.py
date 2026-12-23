@@ -5,6 +5,8 @@ import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
 
+from cvd.data.outcome import ORIGINAL
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -24,7 +26,13 @@ def git_commit():
     return r.stdout.strip() or None
 
 
+def refuse_superseded_label(cfg):
+    if cfg["dataset"]["target"] == ORIGINAL:
+        raise PermissionError(f"{ORIGINAL} is not a CHD outcome (reports/label_audit); use the corrected outcome")
+
+
 def freeze(cfg, approved_by, path):
+    refuse_superseded_label(cfg)
     path = Path(path)
     if path.exists():
         raise FileExistsError(f"{path} exists. A changed protocol needs a new, documented lock file.")
@@ -35,6 +43,7 @@ def freeze(cfg, approved_by, path):
 
 
 def require_frozen(cfg, path):
+    refuse_superseded_label(cfg)
     if path is None or not Path(path).exists():
         raise PermissionError("the protocol is not frozen: outer test folds cannot be scored")
     lock = json.loads(Path(path).read_text())

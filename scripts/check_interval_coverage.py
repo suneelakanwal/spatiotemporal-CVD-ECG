@@ -8,6 +8,7 @@ Two targets: "procedure" is the expected AUROC of models trained on new cohorts 
 "fitted" is the true AUROC of the 25 models that were actually trained.
 """
 import argparse
+import os
 import time
 
 import numpy as np
@@ -20,12 +21,13 @@ from sklearn.metrics import roc_auc_score
 from sklearn.model_selection import StratifiedKFold
 from threadpoolctl import threadpool_limits
 
+INTERCEPT = float(os.environ.get("SIM_INTERCEPT", -2.05))  # -2.05 gives about 14% events
 N, B, R, K = 4240, 400, 5, 5
 BETA = np.array([.6, .3, .3, .2, .2, .15, .1, .1] + [0] * 7)
 
 
 def risk(X, scenario):
-    eta = X @ BETA - 2.05 + (.15 * X[:, 0] * X[:, 1] if scenario == "different" else 0)
+    eta = X @ BETA + INTERCEPT + (.15 * X[:, 0] * X[:, 1] if scenario == "different" else 0)
     return 1 / (1 + np.exp(-eta))
 
 

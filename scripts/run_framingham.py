@@ -1,7 +1,7 @@
-"""Framingham experiment (design version 2). Finished work is skipped when a command is repeated.
+"""Framingham experiment with the corrected outcome (scripts/build_corrected_outcome.py). Finished work is skipped when a command is repeated.
 
-    python scripts/run_framingham.py pilot --data framingham.csv --out results/framingham_pilot
-    python scripts/run_framingham.py final --data framingham.csv --out results/framingham_v2 --lock configs/framingham.lock.json
+    python scripts/run_framingham.py pilot --data framingham_corrected.csv --out results/framingham_corrected_pilot
+    python scripts/run_framingham.py final --data framingham_corrected.csv --out results/framingham_corrected --lock configs/framingham_corrected.lock.json
 
 pilot  inner cross-validation only; outer test folds are never scored
 final  needs a frozen protocol; completes ALL model selection before scoring any test fold
@@ -38,21 +38,22 @@ def main():
     ap.add_argument("--data", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--lock")
-    ap.add_argument("--config", default=str(ROOT / "configs/framingham.yaml"))
+    ap.add_argument("--config", default=str(ROOT / "configs/framingham_corrected.yaml"))
     ap.add_argument("--jobs", type=int, default=-1, help="parallel runs; -1 uses every CPU core")
     a = ap.parse_args()
     cfg = yaml.safe_load(open(a.config))
     if a.stage == "final":
         protocol.require_frozen(cfg, a.lock)
     X, y, info = load(a.data, cfg["dataset"])
-    print(json.dumps(info))
+    public = {k: v for k, v in info.items() if k != "status"}
+    print(json.dumps(public))
     ev, out = cfg["evaluation"], Path(a.out)
     plan = cfg["pilot"] if a.stage == "pilot" else {
         "models": list(cfg["models"]), "seeds": ev["seeds"], "folds": list(range(ev["outer_folds"]))}
     out.mkdir(parents=True, exist_ok=True)
     if (out / "stage.json").exists() and json.loads((out / "stage.json").read_text())["stage"] != a.stage:
         raise SystemExit("pilot and final runs need separate output folders")
-    write_json(out / "stage.json", {"stage": a.stage, "config_sha256": protocol.sha(cfg), "data": info})
+    write_json(out / "stage.json", {"stage": a.stage, "config_sha256": protocol.sha(cfg), "data": public})
     (out / "config.yaml").write_text(yaml.safe_dump(cfg, sort_keys=False))
 
     jobs = [(m, s, f) for s in plan["seeds"] for f in plan["folds"] for m in plan["models"]]

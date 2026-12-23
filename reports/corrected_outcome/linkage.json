@@ -1,0 +1,54 @@
+{
+ "files_sha256": {
+  "data": "2c0e57dc0361b420becf1facec0a054af06c420eae0ae2faf0fdc8591fadb018",
+  "events": "8fdd578ae462f823bf737f451d8a98227c35cb2dbd6390cf2df3b3fa97050f56",
+  "corrected": "bf94df16666bd472afc3a00fc0329b11313adf96bfeb221d7e167a023ce69c87"
+ },
+ "eligible_participants_in_source": 4240,
+ "csv_rows": 4240,
+ "values": {
+  "matched to exactly one participant": 4240,
+  "unmatched": 0,
+  "ambiguous (several participants fit)": 0,
+  "participants used by more than one row": 0,
+  "participants without a row": 0,
+  "duplicate records in the csv": 0,
+  "duplicate records in the source": 0,
+  "closest wrong participant, number of differing predictors": {
+   "3": 6,
+   "4": 191,
+   "5": 1904,
+   "6": 1854,
+   "7": 271,
+   "8": 14
+  },
+  "predictors that can be left out singly with every participant still unique": 15
+ },
+ "position": {
+  "rows whose position gives the same participant as their values": 4240,
+  "rows where the two methods disagree": 0
+ },
+ "original_label": {
+  "rule": "TenYearCHD == (TIMECHD <= 3650) for the linked participant; not used for linking",
+  "rows that agree": 4240,
+  "rows that disagree": 0,
+  "disagreements if participants were linked at random, smallest of 1000": 1032,
+  "average": 1092.0
+ },
+ "corrected_label": {
+  "rows equal to ANYCHD == 1 and TIMECHD <= 3650 of the linked participant": 4240,
+  "rows that differ": 0,
+  "rows whose original 16 values are unchanged": 4240
+ },
+ "excluded_participants": {
+  "CHD at baseline": 194,
+  "of whom appear in the csv": 0
+ },
+ "reliable": true,
+ "private_table_sha256": "7f3bcf2537efafd3c61e9af87ceaad5b351a032b64353a58c2b56c73e0eeed25",
+ "second_copy": {
+  "file_sha256": "d97ba4bedf78de551bf4c26c1179094989f6f029bdd3c9c453a64dff58013ae2",
+  "reliable": true,
+  "same_private_table": true
+ }
+}

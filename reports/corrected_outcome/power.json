@@ -1,0 +1,55 @@
+{
+ "cohorts_per_rate": 400,
+ "original label, 15.2% events": {
+  "mean_events": 642.5,
+  "mean_difference": 0.0175,
+  "sd_of_difference": 0.0053,
+  "mean_standard_error": 0.00635,
+  "single test (primary)": {
+   "power_at": {
+    "0.010": 0.287,
+    "0.015": 0.677,
+    "0.020": 0.877,
+    "0.025": 0.968,
+    "0.030": 0.993
+   },
+   "difference_detected_with_80_percent_power": 0.0175
+  },
+  "strictest Holm step (secondary)": {
+   "power_at": {
+    "0.010": 0.117,
+    "0.015": 0.44,
+    "0.020": 0.777,
+    "0.025": 0.915,
+    "0.030": 0.973
+   },
+   "difference_detected_with_80_percent_power": 0.021
+  }
+ },
+ "corrected outcome, 8.9% events": {
+  "mean_events": 379.1,
+  "mean_difference": 0.0219,
+  "sd_of_difference": 0.00786,
+  "mean_standard_error": 0.00875,
+  "single test (primary)": {
+   "power_at": {
+    "0.010": 0.18,
+    "0.015": 0.37,
+    "0.020": 0.595,
+    "0.025": 0.797,
+    "0.030": 0.927
+   },
+   "difference_detected_with_80_percent_power": 0.0255
+  },
+  "strictest Holm step (secondary)": {
+   "power_at": {
+    "0.010": 0.065,
+    "0.015": 0.193,
+    "0.020": 0.407,
+    "0.025": 0.618,
+    "0.030": 0.805
+   },
+   "difference_detected_with_80_percent_power": 0.03
+  }
+ }
+}
