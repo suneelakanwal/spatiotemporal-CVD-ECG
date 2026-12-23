@@ -239,7 +239,7 @@ def report(cfg, out, models, seeds):
         L += [f"| {m} | " + " | ".join(cell(m, f"{t}.{k}") for k in ("sensitivity", "specificity", "ppv", "npv", "f1")) + " | "
               + " | ".join(f"{M.loc[(m, f'{t}.{k}')].estimate:.0f}" for k in ("tp", "fp", "fn", "tn")) + " |" for m in models]
     if len(comp):
-        L += ["", "## AUROC comparisons\n", "| Role | Comparison | Difference | Corrected interval | Adjusted bootstrap interval | Level | Adjusted p | Corrected interval | Decision |", "|" + "---|" * 9]
+        L += ["", "## AUROC comparisons\n", "| Role | Comparison | Difference | Corrected interval | Adjusted bootstrap interval | Level | Adjusted p | What the corrected interval shows | Decision |", "|" + "---|" * 9]
         L += [f"| {r.role} | {r.first} − {r.second} | {r.difference:+.4f} | {r.ci_low:+.4f} to {r.ci_high:+.4f} | "
               f"{r.bootstrap_low:+.4f} to {r.bootstrap_high:+.4f} | {100 * r.level:.1f}% | "
               f"{'' if pd.isna(r.p_adjusted) else format(r.p_adjusted, '.3f')} | {r.interpretation} | {r.decision} |" for r in comp.itertuples(name="R", index=False)]
