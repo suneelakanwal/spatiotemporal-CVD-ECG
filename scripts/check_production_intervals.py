@@ -2,7 +2,8 @@
 
     python -W ignore scripts/check_production_intervals.py --cohorts 400 --out docs/production_interval_coverage.csv
 
-Artificial cohorts only, independent of those in check_interval_coverage.py (which compares candidate
+Sensitivity, specificity, PPV, NPV and F1 use one fixed cut-off here, which the pipeline never does; for those
+metrics see check_threshold_intervals.py. Artificial cohorts only, independent of those in check_interval_coverage.py (which compares candidate
 methods and also defines the cohorts, models and scenarios used here). "True" is the average value, in a
 large population, of the metric for models produced by this training procedure.
 """

@@ -140,20 +140,22 @@ Repeated with 1,200 artificial cohorts of 4,240 patients. Values are the share o
 - **Cause:** it keeps every prediction fixed. In cross-validation, each patient also helps to train the models that score other patients. The bootstrap misses that variation, so its intervals are too narrow.
 - Restricting the claim to "the fitted models" does not repair it: coverage for that target was 87–94%. An earlier draft suggested it would.
 - Averaging a patient's five predictions first does not help. It also changes the question, because it evaluates an ensemble of five models.
-- Adding the variance between repeats restores coverage to 92–96%. This adjustment is practical, not derived from theory, and was checked for AUROC only.
+- Adding the variance between repeats restores coverage to 92–96%. This adjustment is practical, not derived from theory, and this table covers AUROC only. A later check of all metrics is in `GATE2_VERIFICATION_REPORT.md`.
 - Nadeau-Bengio was the most reliable for comparisons, at 95–96%.
 
 ### 5.5 Reporting rules
 
-- **One model, all metrics:** patient bootstrap with the variance between repeats added, called the *adjusted patient bootstrap*.
-- **Comparisons:** Nadeau-Bengio is the main interval, with the adjusted paired bootstrap beside it. If they disagree about direction, the result is called uncertain.
+- **One model, all metrics:** patient bootstrap with the variance between repeats added, called the *adjusted patient bootstrap*. It is a **heuristic**. Its stated target is the **models and thresholds actually fitted in this cohort**. It must not be presented as covering models refitted in new cohorts, above all for specificity at 80% sensitivity and for the Youden metrics.
+- **Calibration intercept:** calculated with the slope held at 1 (calibration in the large).
+- **Comparisons:** Nadeau-Bengio is the main interval, with the adjusted paired bootstrap beside it. A difference is called *supported* only if the adjusted p-value is below 0.05 **and** the adjusted bootstrap interval of the paired difference excludes 0 on the same side. Otherwise it is *not established*.
 - **Multiplicity:** the primary comparison uses 95%. The three secondary comparisons use 98.3% intervals (Bonferroni) and Holm-adjusted p-values. Exploratory intervals are unadjusted.
 - **Emphasis:** estimate and interval first. P-values are supporting information.
 - **The 0.02 benchmark** was set in advance to describe the size of an AUROC difference. It is **not** a clinical threshold, and passing it will not be called clinically meaningful.
 
 ### 5.6 Limitations
 
-- The adjusted bootstrap was checked for AUROC, not for the other metrics.
+- The adjusted bootstrap covers the fitted models 92–100% of the time, but models refitted in new cohorts only 57–100%, depending on the metric (`threshold_interval_coverage.csv`). The fitted-model target was adopted after seeing these simulation results, before any cohort results.
+- AUPRC is about 0.01 too high on average at this fold size.
 - The simulation used logistic regression and gradient boosting, not graph networks, which would take many hours. Coverage for networks is assumed to be similar, not shown.
 - Differences below about 0.02 may not be detectable with 644 events.
 - This is internal validation on one cohort.

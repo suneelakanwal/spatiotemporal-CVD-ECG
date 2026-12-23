@@ -108,6 +108,10 @@ def by_repeat(runs, n):
 def adjusted_interval(estimate, draws, repeats, level=0.95):
     """Patient-bootstrap interval with the variance between repeats added.
 
+    A heuristic, checked by simulation only. Target: the average true value of the models and thresholds
+    actually fitted (coverage 92-100% for every metric). For models refitted in new cohorts it is too narrow
+    for several threshold metrics (docs/threshold_interval_coverage.csv).
+
     The plain bootstrap keeps predictions fixed, so it ignores each patient's effect on the models that
     scored other patients, and is too narrow (docs/FRAMINGHAM_DESIGN.md, section 5.4). Centring on the
     estimate also removes the upward shift that duplicated patients cause in average precision.
@@ -229,7 +233,8 @@ def report(cfg, out, models, seeds):
     cell = lambda m, k: "{estimate:.3f} ({ci_low:.3f} to {ci_high:.3f})".format(**M.loc[(m, k)])
     warn = "" if all(x["data_verified"] for x in meta) else "**TEST DATA, NOT THE FRAMINGHAM COHORT. DO NOT REPORT THESE NUMBERS.**\n\n"
     L = [warn + f"{n} patients, {len(seeds)} repeats of {ev['outer_folds']} outer folds. Brackets are 95% "
-         "patient-bootstrap intervals adjusted for variation between repeats.\n", "## Discrimination and calibration\n",
+         "patient-bootstrap intervals adjusted for variation between repeats (a heuristic). They describe the models "
+         "and thresholds fitted in this cohort. For threshold metrics they are too narrow for new cohorts.\n", "## Discrimination and calibration\n",
          "| Model | AUROC | SD between repeats | AUPRC | Brier | Calibration slope | Calibration intercept |", "|" + "---|" * 7]
     L += [f"| {m} | {cell(m, 'auroc')} | {repeat_sd[m]:.4f} | {cell(m, 'auprc')} | {cell(m, 'brier')} | "
           f"{cell(m, 'calibration_slope')} | {cell(m, 'calibration_intercept')} |" for m in models]

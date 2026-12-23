@@ -1,0 +1,81 @@
+model,metric,interval,true_value,mean_estimate,sd_of_estimate,mean_half_width,covers_procedure,covers_fitted,cohorts
+logistic,auroc,adjusted bootstrap,0.71017,0.71141,0.01093,0.02258,0.95000,0.95000,200
+logistic,auroc,Nadeau-Bengio on folds,0.71017,0.71141,0.01093,0.02596,0.97500,0.97000,200
+logistic,auprc,adjusted bootstrap,0.30624,0.31738,0.01788,0.03544,0.93000,0.94500,200
+logistic,auprc,Nadeau-Bengio on folds,0.30624,0.31738,0.01788,0.03624,0.93000,0.93000,200
+logistic,brier,adjusted bootstrap,0.11048,0.11042,0.00375,0.00683,0.94000,0.94000,200
+logistic,brier,Nadeau-Bengio on folds,0.11048,0.11042,0.00375,0.00255,0.53000,0.52500,200
+logistic,calibration_intercept,adjusted bootstrap,-0.00226,0.00000,0.00092,0.09024,1.00000,0.96000,200
+logistic,calibration_intercept,Nadeau-Bengio on folds,-0.00226,0.00028,0.00094,0.03629,1.00000,0.56000,200
+logistic,calibration_slope,adjusted bootstrap,1.01979,1.01462,0.00619,0.12728,1.00000,0.97000,200
+logistic,calibration_slope,Nadeau-Bengio on folds,1.01979,1.03122,0.00711,0.18482,1.00000,0.99500,200
+logistic,youden.sensitivity,adjusted bootstrap,0.63548,0.63752,0.03848,0.05539,0.82000,0.99000,200
+logistic,youden.sensitivity,Nadeau-Bengio on folds,0.63548,0.63751,0.03848,0.07308,0.93000,0.99500,200
+logistic,youden.specificity,adjusted bootstrap,0.66591,0.66723,0.03488,0.04155,0.74000,1.00000,200
+logistic,youden.specificity,Nadeau-Bengio on folds,0.66591,0.66723,0.03488,0.05764,0.86000,1.00000,200
+logistic,youden.ppv,adjusted bootstrap,0.23863,0.23863,0.01358,0.02386,0.92000,0.97500,200
+logistic,youden.ppv,Nadeau-Bengio on folds,0.23863,0.24025,0.01370,0.02176,0.85000,0.95500,200
+logistic,youden.npv,adjusted bootstrap,0.91893,0.91903,0.00607,0.01117,0.92500,0.96500,200
+logistic,youden.npv,Nadeau-Bengio on folds,0.91893,0.91943,0.00608,0.01105,0.89500,0.95500,200
+logistic,youden.f1,adjusted bootstrap,0.34506,0.34645,0.01353,0.02661,0.94500,0.98000,200
+logistic,youden.f1,Nadeau-Bengio on folds,0.34506,0.34689,0.01355,0.02370,0.92000,0.93000,200
+logistic,specificity_target.sensitivity,adjusted bootstrap,0.48210,0.48353,0.02028,0.04111,0.95500,0.97000,200
+logistic,specificity_target.sensitivity,Nadeau-Bengio on folds,0.48210,0.48353,0.02028,0.04703,0.97000,0.98000,200
+logistic,specificity_target.specificity,adjusted bootstrap,0.80019,0.80065,0.00117,0.01340,1.00000,0.97000,200
+logistic,specificity_target.specificity,Nadeau-Bengio on folds,0.80019,0.80065,0.00117,0.01880,1.00000,1.00000,200
+logistic,specificity_target.ppv,adjusted bootstrap,0.28163,0.28276,0.01257,0.02803,0.97500,0.97000,200
+logistic,specificity_target.ppv,Nadeau-Bengio on folds,0.28163,0.28327,0.01259,0.02615,0.94000,0.93500,200
+logistic,specificity_target.npv,adjusted bootstrap,0.90490,0.90504,0.00544,0.01021,0.94500,0.96000,200
+logistic,specificity_target.npv,Nadeau-Bengio on folds,0.90490,0.90507,0.00544,0.00789,0.85000,0.86500,200
+logistic,specificity_target.f1,adjusted bootstrap,0.35546,0.35673,0.01418,0.03045,0.96500,0.98000,200
+logistic,specificity_target.f1,Nadeau-Bengio on folds,0.35546,0.35676,0.01420,0.03101,0.95500,0.97000,200
+logistic,sensitivity_target.sensitivity,adjusted bootstrap,0.80173,0.80174,0.00305,0.03329,1.00000,0.97000,200
+logistic,sensitivity_target.sensitivity,Nadeau-Bengio on folds,0.80173,0.80174,0.00305,0.04708,1.00000,0.99000,200
+logistic,sensitivity_target.specificity,adjusted bootstrap,0.46789,0.46924,0.02455,0.01855,0.57000,0.97500,200
+logistic,sensitivity_target.specificity,Nadeau-Bengio on folds,0.46789,0.46924,0.02455,0.02569,0.73500,1.00000,200
+logistic,sensitivity_target.ppv,adjusted bootstrap,0.19682,0.19749,0.01024,0.01598,0.87500,0.95500,200
+logistic,sensitivity_target.ppv,Nadeau-Bengio on folds,0.19682,0.19751,0.01026,0.00814,0.56000,0.65500,200
+logistic,sensitivity_target.npv,adjusted bootstrap,0.93575,0.93553,0.00452,0.01141,0.98500,0.94000,200
+logistic,sensitivity_target.npv,Nadeau-Bengio on folds,0.93575,0.93587,0.00450,0.01270,0.97500,0.92500,200
+logistic,sensitivity_target.f1,adjusted bootstrap,0.31593,0.31678,0.01320,0.02167,0.90500,0.95000,200
+logistic,sensitivity_target.f1,Nadeau-Bengio on folds,0.31593,0.31672,0.01321,0.01305,0.67500,0.72000,200
+boosting,auroc,adjusted bootstrap,0.69241,0.69340,0.01207,0.02367,0.93000,0.95500,200
+boosting,auroc,Nadeau-Bengio on folds,0.69241,0.69340,0.01207,0.02580,0.95000,0.95000,200
+boosting,auprc,adjusted bootstrap,0.28220,0.29344,0.01798,0.03455,0.90500,0.92500,200
+boosting,auprc,Nadeau-Bengio on folds,0.28220,0.29344,0.01798,0.03340,0.91000,0.91500,200
+boosting,brier,adjusted bootstrap,0.11230,0.11228,0.00383,0.00699,0.93000,0.92500,200
+boosting,brier,Nadeau-Bengio on folds,0.11230,0.11228,0.00383,0.00237,0.48000,0.47500,200
+boosting,calibration_intercept,adjusted bootstrap,-0.00160,-0.00094,0.00216,0.08994,1.00000,0.95500,200
+boosting,calibration_intercept,Nadeau-Bengio on folds,-0.00160,-0.00074,0.00216,0.03318,1.00000,0.51500,200
+boosting,calibration_slope,adjusted bootstrap,1.04575,1.03482,0.01590,0.14133,1.00000,0.97000,200
+boosting,calibration_slope,Nadeau-Bengio on folds,1.04575,1.05423,0.01679,0.19829,1.00000,0.99500,200
+boosting,youden.sensitivity,adjusted bootstrap,0.61640,0.61688,0.03405,0.06657,0.92000,0.99500,200
+boosting,youden.sensitivity,Nadeau-Bengio on folds,0.61640,0.61687,0.03405,0.08478,0.98000,1.00000,200
+boosting,youden.specificity,adjusted bootstrap,0.65876,0.65994,0.02913,0.05383,0.85000,1.00000,200
+boosting,youden.specificity,Nadeau-Bengio on folds,0.65876,0.65994,0.02913,0.07233,0.98000,1.00000,200
+boosting,youden.ppv,adjusted bootstrap,0.22980,0.22873,0.01271,0.02439,0.92500,0.98500,200
+boosting,youden.ppv,Nadeau-Bengio on folds,0.22980,0.23091,0.01286,0.02340,0.89500,0.97500,200
+boosting,youden.npv,adjusted bootstrap,0.91428,0.91390,0.00620,0.01192,0.94500,0.97000,200
+boosting,youden.npv,Nadeau-Bengio on folds,0.91428,0.91444,0.00621,0.01155,0.91500,0.95500,200
+boosting,youden.f1,adjusted bootstrap,0.33249,0.33292,0.01335,0.02652,0.95500,0.97000,200
+boosting,youden.f1,Nadeau-Bengio on folds,0.33249,0.33347,0.01339,0.02378,0.90500,0.92000,200
+boosting,specificity_target.sensitivity,adjusted bootstrap,0.45550,0.45706,0.02087,0.04187,0.96500,0.98000,200
+boosting,specificity_target.sensitivity,Nadeau-Bengio on folds,0.45550,0.45706,0.02087,0.04662,0.96500,0.97500,200
+boosting,specificity_target.specificity,adjusted bootstrap,0.80076,0.80098,0.00247,0.01441,1.00000,0.96500,200
+boosting,specificity_target.specificity,Nadeau-Bengio on folds,0.80076,0.80098,0.00247,0.01921,1.00000,0.99000,200
+boosting,specificity_target.ppv,adjusted bootstrap,0.27090,0.27184,0.01296,0.02836,0.98500,0.97000,200
+boosting,specificity_target.ppv,Nadeau-Bengio on folds,0.27090,0.27234,0.01302,0.02616,0.94500,0.94500,200
+boosting,specificity_target.npv,adjusted bootstrap,0.90057,0.90070,0.00549,0.01046,0.96500,0.97500,200
+boosting,specificity_target.npv,Nadeau-Bengio on folds,0.90057,0.90072,0.00550,0.00772,0.85000,0.85500,200
+boosting,specificity_target.f1,adjusted bootstrap,0.33961,0.34078,0.01472,0.03086,0.97000,0.98000,200
+boosting,specificity_target.f1,Nadeau-Bengio on folds,0.33961,0.34080,0.01477,0.03086,0.96000,0.98500,200
+boosting,sensitivity_target.sensitivity,adjusted bootstrap,0.80647,0.80610,0.00520,0.03562,1.00000,0.97000,200
+boosting,sensitivity_target.sensitivity,Nadeau-Bengio on folds,0.80647,0.80610,0.00520,0.04626,1.00000,0.99500,200
+boosting,sensitivity_target.specificity,adjusted bootstrap,0.43063,0.43224,0.02509,0.02209,0.66000,0.99500,200
+boosting,sensitivity_target.specificity,Nadeau-Bengio on folds,0.43063,0.43224,0.02509,0.03055,0.79000,1.00000,200
+boosting,sensitivity_target.ppv,adjusted bootstrap,0.18725,0.18785,0.00991,0.01544,0.88000,0.95500,200
+boosting,sensitivity_target.ppv,Nadeau-Bengio on folds,0.18725,0.18792,0.00993,0.00800,0.57000,0.68000,200
+boosting,sensitivity_target.npv,adjusted bootstrap,0.93214,0.93180,0.00520,0.01267,0.97500,0.94500,200
+boosting,sensitivity_target.npv,Nadeau-Bengio on folds,0.93214,0.93216,0.00518,0.01312,0.96500,0.94000,200
+boosting,sensitivity_target.f1,adjusted bootstrap,0.30381,0.30456,0.01303,0.02133,0.90500,0.94500,200
+boosting,sensitivity_target.f1,Nadeau-Bengio on folds,0.30381,0.30455,0.01304,0.01254,0.65000,0.72500,200

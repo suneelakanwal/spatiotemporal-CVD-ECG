@@ -1,3 +1,5 @@
+> **Superseded by `GATE2_VERIFICATION_REPORT.md`.** Kept as a record. Its interval claims were checked for AUROC only.
+
 # Gate 2: implementation and test report
 
 **Result:** 108 of 108 tests pass (83 seconds on 4 cores). All 10 deliberately planted bugs are detected. All model tests used **artificial data**. No version 2 model has been trained on the cohort.
