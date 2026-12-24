@@ -77,6 +77,15 @@ def usable(raw_windows):
     return (sd >= LOW) & (sd <= HIGH)
 
 
+def usable_windows(raw):
+    """`usable` for [recordings, windows, samples, leads]. Stops if a recording has no usable window: none may be dropped."""
+    keep = usable(raw)
+    lost = np.flatnonzero(~keep.any(1))
+    if len(lost):
+        raise ValueError(f"{len(lost)} recording(s) have no usable window, first at row {lost[0]}; no recording may be dropped")
+    return keep
+
+
 def bandpass(x):
     """Fourth-order Butterworth, 0.5-40 Hz, forwards and backwards over the full recording. x in mV."""
     return sosfiltfilt(BAND, x, axis=-2)

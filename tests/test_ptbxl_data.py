@@ -68,6 +68,15 @@ def test_amplitude_limits_use_the_whole_segment():
     assert px.usable(x).tolist() == [True, True, False, False]
 
 
+def test_run_stops_if_a_recording_loses_every_window():
+    w = px.windows(ecg(3))
+    w[1, :8] = 0                      # one usable window left: fine
+    assert px.usable_windows(w).sum(1).tolist() == [9, 1, 9]
+    w[1, 8] = 0
+    with pytest.raises(ValueError, match="no usable window, first at row 1"):
+        px.usable_windows(w)
+
+
 def test_bandpass_removes_drift_and_keeps_the_signal():
     t = np.arange(1000)[:, None] / 100
     y = px.bandpass(np.sin(2 * np.pi * 10 * t) + 3 + np.sin(2 * np.pi * .1 * t))

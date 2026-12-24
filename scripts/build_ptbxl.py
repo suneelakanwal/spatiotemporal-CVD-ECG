@@ -55,7 +55,7 @@ def main(archive, out):
         X[i] = read_record(get(f + ".dat"), get(f + ".hea"))
     X.flush()
     Y, parts = ptbxl.superclasses(db, mapping), ptbxl.split(db)
-    one, usable = ptbxl.single_label(Y), np.concatenate([ptbxl.usable(ptbxl.windows(X[i:i + 2000] / 1000)) for i in range(0, len(X), 2000)])
+    one, usable = ptbxl.single_label(Y), np.concatenate([ptbxl.usable_windows(ptbxl.windows(X[i:i + 2000] / 1000)) for i in range(0, len(X), 2000)])
     count = lambda v: dict(zip(ptbxl.CLASSES, map(int, v)))
     report = {"version": "1.0.3", "recordings": len(db), "patients": int(db.patient_id.nunique()), "signal_files_checked": 2 * len(db),
               "windows_per_recording": usable.shape[1], "split": {k: {

@@ -20,6 +20,7 @@ BUGS = [
     ("windows evaluated as if they were patients", P, "return ids, total / np.bincount(where)[:, None]", "return recording, prob", "not_windows"),
     ("noise added to evaluation windows", P, "if rng is not None:", "rng = rng or np.random.default_rng()\n    if True:", "noise"),
     ("one quiet lead removes the window", P, "raw_windows.reshape(*raw_windows.shape[:-2], -1).std(-1)", "raw_windows.std(-2).min(-1)", "whole_segment"),
+    ("a recording without usable windows is dropped silently", P, "if len(lost):", "if False:", "loses_every"),
     ("wrong dataset version accepted", P, "if verify and", "if False and", "wrong_or_missing"),
     ("graph edges between different recordings", M, "leads * torch.arange(batch, device=device)", "torch.arange(batch, device=device)", "ptbxl"),
 ]
