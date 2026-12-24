@@ -1,5 +1,5 @@
 """Leakage-free 5-fold cross-validation on Framingham. Every fitted step sees the training part only:
-split -> imputer -> scaler -> SMOTE -> k-NN graph -> training. Validation and test patients receive
+split -> imputer -> scaler -> resampling (if selected) -> k-NN graph -> training. Validation and test patients receive
 edges from training patients but never send any, so no test information reaches another patient.
 usage: python run_framingham.py DATA_CSV OUT_DIR [workers]"""
 import json, os, sys, time, warnings
@@ -21,7 +21,7 @@ warnings.filterwarnings("ignore")
 
 CAT = ["male", "education", "currentSmoker", "BPMeds", "prevalentStroke", "prevalentHyp", "diabetes"]
 SEEDS = [42, 123, 2025, 7, 21]
-GRID = [dict(lr=lr, dropout=d) for lr in (1e-3, 3e-4) for d in (0.3, 0.5)]
+GRID = [dict(sampler=s, lr=lr, dropout=d, wd=w) for s in ("smote", "none") for lr in (1e-3, 3e-4, 1e-4) for d in (0.3, 0.5) for w in (1e-4, 1e-2)]
 N_SPLITS = 5
 
 
@@ -94,14 +94,14 @@ def youden(y, p):
     return float(np.clip(th[k], 0, 1))
 
 
-def train_net(D, seed, lr=1e-3, dropout=0.3, W=5, k=5, epochs=20, patience=6, model_kw=None, keep=False):
+def train_net(D, seed, lr=1e-3, dropout=0.3, wd=1e-4, W=5, k=5, epochs=20, patience=6, model_kw=None, keep=False):
     torch.manual_seed(seed); rng = np.random.default_rng(seed)
     G = Graph(D["Xt"], np.vstack([D["Xv"], D["Xe"]]), k)
     X = torch.tensor(np.vstack([D["Xt"], D["Xv"], D["Xe"]]), dtype=torch.float32)
     y = torch.tensor(D["yt"], dtype=torch.float32)
     n, nv = len(D["Xt"]), len(D["Xv"])
     net = FraminghamNet(X.shape[1], dropout=dropout, **(model_kw or {}))
-    opt = torch.optim.AdamW(net.parameters(), lr=lr, weight_decay=1e-4)
+    opt = torch.optim.AdamW(net.parameters(), lr=lr, weight_decay=wd)
     def predict(idx):
         net.eval()
         with torch.no_grad():
@@ -140,7 +140,7 @@ CONFIGS = {
     "W1": dict(W=1), "W3": dict(W=3), "W10": dict(W=10), "k3": dict(k=3), "k10": dict(k=10),
     "act_leaky_relu": dict(model_kw=dict(act="leaky_relu")), "act_prelu": dict(model_kw=dict(act="prelu")),
     "act_gelu": dict(model_kw=dict(act="gelu")), "act_swish": dict(model_kw=dict(act="swish")),
-    "smote_before_split": dict(sampler="leaky"), "no_resampling": dict(sampler="none"), "smotenc": dict(sampler="smotenc"),
+    "smote_before_split": dict(sampler="leaky"), "smote": dict(sampler="smote"), "smotenc": dict(sampler="smotenc"),
 }
 
 
@@ -160,7 +160,8 @@ def job(a):
     if os.path.exists(f):
         return f
     kw = dict(CONFIGS.get(name, {})) if kind == "net" else dict(sampler="leaky") if name.endswith("_leaky") else {}
-    D = fold_data(csv, fold, kw.pop("sampler", "smote"))
+    hp = dict(hp); kw = {"sampler": hp.pop("sampler", "none"), **kw}
+    D = fold_data(csv, fold, kw.pop("sampler"))
     if kind == "base":
         r = baseline(name, D, seed)
     else:
@@ -173,7 +174,7 @@ def main():
     csv, out = sys.argv[1:3]; workers = int(sys.argv[3]) if len(sys.argv) > 3 else 4
     os.makedirs(out, exist_ok=True); t = time.time()
     with get_context("spawn").Pool(workers) as P:
-        # 1. nested selection: each outer fold picks its learning rate and dropout on its own validation part
+        # 1. nested selection: each outer fold picks resampling, learning rate, dropout and weight decay on its own validation part
         list(P.imap_unordered(job, [(csv, out, "grid", str(g), f, 42, GRID[g]) for f in range(N_SPLITS) for g in range(len(GRID))]))
         hp = {}
         for f in range(N_SPLITS):

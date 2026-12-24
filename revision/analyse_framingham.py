@@ -1,13 +1,29 @@
-"""Aggregate Framingham runs. usage: python analyse_framingham.py RUN_DIR OUT.json"""
+"""Aggregate Framingham runs. The primary threshold maximises macro F1 on the validation part (macro F1 is the paper's primary metric);
+Youden and best-accuracy thresholds are reported as alternatives. usage: python analyse_framingham.py RUN_DIR OUT.json"""
 import glob, json, sys
 import numpy as np
 from stats import auc, binary, corrected_t, holm, t_ci
 runs, out = sys.argv[1:3]
+
+
+def threshold(y, p, rule="macro_f1"):
+    """Vectorised search over all candidate cut-offs on the validation part."""
+    o = np.argsort(-p, kind="stable"); t = y[o]; P, N = t.sum(), (1 - t).sum()
+    tp, fp = np.cumsum(t), np.cumsum(1 - t); last = np.r_[p[o][1:] != p[o][:-1], True]
+    fn, tn = P - tp, N - fp
+    s = {"macro_f1": tp / (2 * tp + fp + fn) + tn / np.maximum(2 * tn + fp + fn, 1), "youden": tp / P + tn / N, "accuracy": tp + tn}[rule]
+    return float(p[o][np.argmax(np.where(last, s, -np.inf))])
+
+
+def fix(r):
+    r["th"] = threshold(r["yv"], r["pv"]); return r
+
+
 R = {}
 for f in glob.glob(f"{runs}/*.npz"):
     kind, name, fold, seed = f.split("/")[-1][:-4].split("__")
     if kind != "grid":
-        R.setdefault(name, {})[(int(fold[1:]), int(seed[1:]))] = dict(np.load(f))
+        R.setdefault(name, {})[(int(fold[1:]), int(seed[1:]))] = fix(dict(np.load(f)))
 K = ["acc", "auc", "f1", "macro_f1", "bacc", "ap", "brier", "prec1", "rec1", "prec0", "rec0", "f0"]
 res = {}; foldauc = {}; cache = {}
 for n, D in R.items():
@@ -26,6 +42,17 @@ for n, D in R.items():
         e["params"] = int(D[0, 42]["params"]); e["scalars"] = np.mean([r["scalars"] for r in D.values()], 0).tolist(); e["scalars_sd"] = np.std([r["scalars"] for r in D.values()], 0).tolist()
         e["epochs"] = float(np.mean([len(r["hist"]) for r in D.values()]))
     res[n] = e
+# light improvement: average the probabilities of the five seeds; three threshold rules, all set on the validation part
+for n in ("proposed", "lr"):
+    E = []
+    for f in range(5):
+        r = [v for (g, s), v in sorted(R[n].items()) if g == f]
+        E.append((r[0]["yv"], np.mean([x["pv"] for x in r], 0), r[0]["y"], np.mean([x["pe"] for x in r], 0)))
+    res[n]["ensemble"] = {}
+    for rule in ("macro_f1", "youden", "accuracy"):
+        M = [binary(y, p, threshold(yv, pv, rule)) for yv, pv, y, p in E]
+        res[n]["ensemble"][rule] = {k: dict(mean=float(np.mean([m[k] for m in M])), sd=float(np.std([m[k] for m in M], ddof=1)), ci=[float(a) for a in t_ci([m[k] for m in M])]) for k in K}
+        res[n]["ensemble"][rule]["cm"] = {c: int(sum(m[c] for m in M)) for c in ("tn", "fp", "fn", "tp")}
 names = [n for n in res if n != "proposed"]
 for m in ("auc", "acc", "macro_f1"):
     ps = []
