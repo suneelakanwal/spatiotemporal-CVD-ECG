@@ -72,7 +72,7 @@ def windows(x):
 
 
 def usable(raw_windows):
-    """Published limits for the SD of the raw signal, taken over the whole 12-lead segment. For TRAINING windows only."""
+    """Published limits for the SD of the raw signal, taken over the whole 12-lead segment. The same fixed limits apply to every partition."""
     sd = raw_windows.reshape(*raw_windows.shape[:-2], -1).std(-1)
     return (sd >= LOW) & (sd <= HIGH)
 

@@ -9,7 +9,7 @@ preprocessing:
   band_hz: [0.5, 40]
   window_seconds: 2
   stride_seconds: 1
-  amplitude_limits_mv: [0.05, 5.0]   # SD over the whole 12-lead raw segment; training windows only
+  amplitude_limits_mv: [0.05, 5.0]   # SD over the whole 12-lead raw segment; fixed values, same rule in every partition
   noise_mv: 0.01                     # training windows only
   lead_features: mean and SD of the filtered signal, before z-scoring
 network: {hidden: 32, dropout: 0.3}
