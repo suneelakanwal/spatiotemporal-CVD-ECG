@@ -2,12 +2,15 @@
 \rev{All numbers in this section replace those of the submitted version. When we rebuilt the pipeline to answer the reviewers, we found that the earlier results did not follow the protocol described in the paper: on Framingham, resampling had been applied before the data were split, and on PTB-XL the reported values could not be reproduced with the official labels and folds. The values below come from one documented pipeline and are lower. Section~\ref{sec:why} quantifies the reasons.}
 
 \subsection{Results on Framingham dataset}\label{sec:res-fram}
-\rev{Table~\ref{tab:cv} gives the cross-validation results. The proposed model reaches an AUC-ROC of \FrProposedAuc{}\,$\pm$\,\FrProposedAucSd{}\%, a balanced accuracy of \FrProposedBacc{}\%, and an accuracy of \FrProposedAcc{}\%. Table~\ref{tab:main} breaks the predictions down by class, together with the raw counts: at the threshold chosen on validation data, \FramPoolRec{}\% of the patients who developed CHD are flagged, and \FramPoolPrec{}\% of the flagged patients develop CHD. The negative predictive value is \FramPoolNPV{}\%. This is the profile of a first-stage risk filter, not of a diagnostic test. Accuracy alone is misleading here, because predicting ``No CHD'' for everyone gives 84.8\%.}
+\rev{Table~\ref{tab:cv} gives the cross-validation results. The five-seed ensemble reaches an AUC-ROC of \FrEnsAuc{}\,$\pm$\,\FrEnsAucSd{}\%, an accuracy of \FrEnsAcc{}\,$\pm$\,\FrEnsAccSd{}\%, and a macro F1 of \FrEnsMf{}\,$\pm$\,\FrEnsMfSd{}\%. Table~\ref{tab:main} breaks the predictions down by class, together with the raw counts: \FramPoolRec{}\% of the patients who developed CHD are flagged, \FramPoolPrec{}\% of the flagged patients develop CHD, and \FramPoolNPV{}\% of the patients who are not flagged remain free of CHD.}
+
+\rev{Accuracy must be read together with these values, because predicting ``No CHD'' for everyone already gives 84.8\%. Table~\ref{tab:operating} shows the consequence of the threshold. Tuning it for accuracy raises the accuracy to \FrMaxaccAcc{}\% but finds only \FrMaxaccRec{}\% of the CHD patients, so that the model is of no practical use. The Youden threshold finds \FrYouRec{}\% of them at an accuracy of \FrYouAcc{}\% and would suit a first-stage risk filter. The threshold for macro F1 lies in between and is used for all other tables.}
 
 \input{tables/main}
 \input{tables/cv}
+\input{tables/operating}
 
-\rev{Table~\ref{tab:baselines} compares the model with baselines on identical folds. Its AUC is higher than that of random forest (\FrRfAuc{}\%), gradient boosting (\FrGbAuc{}\%), and the multilayer perceptron (\FrMlpAuc{}\%), but it does not exceed logistic regression (\FrLrAuc{}\%, difference \FrLrD{} points, $p=\FrLrP$). With 15 static variables and 644 events, the relation between risk factors and CHD is close to additive on the logit scale, and there is little for a deeper model to add. We therefore make no claim of superiority on this dataset.}
+\rev{Table~\ref{tab:baselines} compares the model with baselines on identical folds. The AUC of the proposed model is higher than that of random forest (\FrRfAuc{}\%), gradient boosting (\FrGbAuc{}\%), and the multilayer perceptron (\FrMlpAuc{}\%). FRAMBASE With 15 static variables and 644 events, the relation between risk factors and CHD is close to additive on the logit scale, and there is little for a deeper model to add. We therefore make no claim of superiority over logistic regression on this dataset.}
 
 \input{tables/baselines}
 
@@ -25,13 +28,13 @@
 \input{tables/sensitivity}
 
 \subsubsection{\rev{Resampling and synthetic-data artifacts}}\label{sec:smote}
-\rev{Table~\ref{tab:smote} compares the resampling strategies. Resampling does not improve discrimination: the AUC is \FrNoResAuc{}\% without it and \FrProposedAuc{}\% with SMOTE ($p=\FrNoResP$). Its apparent benefit on recall at the default threshold of 0.5 can be obtained without synthetic data by moving the threshold, as the rows based on the validated threshold show. The cost is calibration. The Brier score rises from \FrNoResBrier{}\% to \FrProposedBrier{}\%, and Fig.~\ref{fig:calib} shows that the predicted risks are far too high, because the model has learned a prevalence of 50\% instead of 15\%. Without resampling the risks are closer to the observed frequencies but still too high, since the focal term also up-weights the positive class. The same effect has been described for logistic regression \cite{goorbergh}. SMOTE-NC, which keeps categorical variables valid, does not solve this and gives a slightly lower AUC (\FrNcAuc{}\%). We keep SMOTE as part of the submitted design, but for clinical use we recommend training without resampling, or recalibrating the output.}
+\rev{Validation data favoured training without resampling in every fold, so the final model does not use SMOTE. Table~\ref{tab:smote} shows the effect of adding it. SMOTE does not improve discrimination: the AUC is \FrProposedAuc{}\% without it and \FrSmoteAuc{}\% with it ($p=\FrSmoteP$). Its apparent benefit on recall at the default threshold of 0.5 can be obtained without synthetic data by moving the threshold, as the rows based on the validated threshold show. The cost is calibration. The Brier score rises from \FrProposedBrier{}\% to \FrSmoteBrier{}\%, and Fig.~\ref{fig:calib} shows that the predicted risks become far too high, because the model learns a prevalence of 50\% instead of 15\%. The same effect has been described for logistic regression \cite{goorbergh}. Without resampling the risks are closer to the observed frequencies but still too high, since the focal term also up-weights the positive class. SMOTE-NC, which keeps categorical variables valid, does not solve this (AUC \FrNcAuc{}\%).}
 
 \input{tables/smote}
 
 \begin{figure}[t]\centering
 \includegraphics[width=\linewidth]{figures/calibration_framingham}
-\caption{\rev{Reliability of the predicted Framingham risks (deciles of the out-of-fold predictions). All three models overestimate the absolute risk; the two trained on SMOTE-balanced data do so most.}}\label{fig:calib}
+\caption{\rev{Reliability of the predicted Framingham risks (deciles of the out-of-fold predictions). SMOTE leads to a strong overestimation of the absolute risk.}}\label{fig:calib}
 \end{figure}
 
 \subsection{Results on PTB-XL dataset}\label{sec:res-ptb}
@@ -42,7 +45,7 @@
 \begin{figure*}[t]\centering
 \begin{minipage}{0.48\linewidth}\centering\includegraphics[width=\linewidth]{figures/confusion_matrix_cvd}\\(a) Five classes.\end{minipage}\hfill
 \begin{minipage}{0.48\linewidth}\centering\includegraphics[width=\linewidth]{figures/confusion_matrix_triage}\\(b) Triage view.\end{minipage}
-\caption{Confusion matrices for PTB-XL \rev{on fold 10: (a) five-class classification and (b) the triage view derived from the same predictions. Cells show row fractions and, in parentheses, numbers of recordings (one model, seed 42).}}\label{fig:cm}
+\caption{Confusion matrices for PTB-XL \rev{on fold 10: (a) five-class classification and (b) the triage view derived from the same predictions. Cells show row fractions and, in parentheses, numbers of recordings (three-seed ensemble).}}\label{fig:cm}
 \end{figure*}
 
 \subsubsection{\rev{Triage view versus five-class output}}\label{sec:triage}

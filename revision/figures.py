@@ -1,6 +1,6 @@
 """All result figures as vector EPS (Type 42 fonts, no transparency) plus PDF, on the canvas sizes of the original figures.
 usage: python figures.py FRAM_CSV FRAM_RUNS PTB.npz PTB_RUNS EXPLAIN.npz FIG_DIR"""
-import os, sys
+import glob, os, sys
 import numpy as np, torch, matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
@@ -50,8 +50,9 @@ def fig_ptb():
     from run_ptbxl import windows
     torch.set_num_threads(2)
     r = np.load(f"{pruns}/proposed__s42.npz"); y, q = r["ye"].argmax(1), r["pe"].argmax(1)
-    cm(multi_cm(y, q), CL, "confusion_matrix_cvd")
-    cm(multi_cm((y > 0).astype(int), (q > 0).astype(int), 2), ["NORM", "Non-NORM"], "confusion_matrix_triage")
+    e = np.mean([np.load(f)["pe"] for f in sorted(glob.glob(f"{pruns}/proposed__s*.npz"))], 0).argmax(1)      # seed ensemble
+    cm(multi_cm(y, e), CL, "confusion_matrix_cvd")
+    cm(multi_cm((y > 0).astype(int), (e > 0).astype(int), 2), ["NORM", "Non-NORM"], "confusion_matrix_triage")
     c = torch.load(f"{pruns}/proposed__s42.pt", weights_only=False)
     m = ECGNet(**{"lead_pool": c["hp"]["lead_pool"], **c["cfg"]}); m.load_state_dict(c["state"]); m.eval()
     X = np.load(ptb.replace(".npz", "_X.npy"), mmap_mode="r"); te = r["te"]; F = []
@@ -89,14 +90,14 @@ def fig_fram():
     from run_framingham import fold_data, train_net
     import json
     hp = json.load(open(f"{fram}/selected_hp.json"))["0"]
-    D = fold_data(fram_csv, 0); torch.set_num_threads(2)
+    D = fold_data(fram_csv, 0, hp.pop("sampler")); torch.set_num_threads(2)
     r, net, X, G = train_net(D, 42, keep=True, **hp); net.eval()
     n0 = len(D["Xt"]) + len(D["Xv"]); idx = torch.arange(n0, len(X))
     with torch.no_grad(): F = net(X, idx, G, return_features=True)[1].numpy()
     scatter(TSNE(2, perplexity=30, random_state=42, init="pca").fit_transform(F), D["ye"], ["No CHD (0)", "CHD (1)"], "tsne_framingham", "TenYearCHD")
     # calibration, pooled out-of-fold predictions, seed 42
     fig, ax = plt.subplots(figsize=(8, 6), layout="constrained"); ax.plot([0, 1], [0, 1], c="0.5", ls=":", lw=1.5)
-    for k, (n, l) in enumerate((("proposed", "Proposed (SMOTE)"), ("no_resampling", "Proposed (no resampling)"), ("lr", "Logistic regression (SMOTE)"))):
+    for k, (n, l) in enumerate((("proposed", "Proposed (no resampling)"), ("smote", "Proposed (SMOTE)"), ("lr", "Logistic regression"))):
         R = [np.load(f"{fram}/{'base' if n == 'lr' else 'net'}__{n}__f{f}__s42.npz") for f in range(5)]
         p, y = np.concatenate([a["pe"] for a in R]), np.concatenate([a["y"] for a in R]); g = np.array_split(np.argsort(p), 10)
         ax.plot([p[i].mean() for i in g], [y[i].mean() for i in g], marker=MK[k], c=COL[k], lw=1.8, ms=8, label=l)

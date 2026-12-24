@@ -7,6 +7,10 @@ runs, out = sys.argv[1:3]
 R = {}
 for f in sorted(glob.glob(f"{runs}/*.npz")):
     n, s = f.split("/")[-1][:-4].split("__s"); R.setdefault(n, {})[int(s)] = dict(np.load(f))
+# light improvement: average the probabilities of all seeds of one configuration
+for n in ("proposed", "cnn", "multilabel", "cnn_multilabel"):
+    if n in R:
+        v = list(R[n].values()); R[n + "_ensemble"] = {0: {**{k: v[0][k] for k in ("yv", "ye", "patient", "params")}, "scalars": np.ones(2), "pv": np.mean([x["pv"] for x in v], 0), "pe": np.mean([x["pe"] for x in v], 0)}}
 ref = R["proposed"]; y = next(iter(ref.values()))["ye"].argmax(1); pat = next(iter(ref.values()))["patient"]
 res = {}
 
@@ -66,12 +70,15 @@ for n, D in R.items():
     # which pathologies does the binary view hide / miss
     q0 = Q[0]; e["missed_as_norm"] = [int(((y == c) & (q0 == 0)).sum()) for c in range(5)]; e["nonnorm_confused"] = int(((y != 0) & (q0 != 0) & (q0 != y)).sum())
     res[n] = e
-names = [n for n in res if n not in ("proposed",) and "_B" in res[n]]
+names = [n for n in res if n != "proposed" and not n.endswith("_ensemble") and "_B" in res[n]]
 for j, m in enumerate(("acc", "macro_f1", "bacc")):
     ps = [boot_p(res["proposed"]["_B"][:, j] - res[n]["_B"][:, j]) for n in names]
     for n, p, h in zip(names, ps, holm(ps)):
         d = res["proposed"]["_B"][:, j] - res[n]["_B"][:, j]
         res[n][f"vs_{m}"] = dict(diff=res["proposed"][m] - res[n][m], ci=np.percentile(d, [2.5, 97.5]).tolist(), p=p, p_holm=float(h))
+if "cnn_ensemble" in res:                                    # ensemble against ensemble
+    a, b = res["proposed_ensemble"], res["cnn_ensemble"]; d = a["_B"][:, 1] - b["_B"][:, 1]
+    b["vs_macro_f1"] = dict(diff=a["macro_f1"] - b["macro_f1"], ci=np.percentile(d, [2.5, 97.5]).tolist(), p=boot_p(d), p_holm=boot_p(d))
 for e in res.values(): e.pop("_B", None)
 json.dump(res, open(out, "w"), indent=1)
 for n, e in res.items():
