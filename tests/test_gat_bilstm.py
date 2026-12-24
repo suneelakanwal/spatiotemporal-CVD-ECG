@@ -220,3 +220,57 @@ def test_edge_weights_change_attention_only_when_given():
     torch.testing.assert_close(m(x, e)[0], m(x, e, torch.ones(2).double())[0])
     alpha = m(x, e, torch.tensor([1e-30, 1.]).double())[1][2]
     assert (alpha[0] < 1e-12).all()
+
+
+# ------------------------------------------------------------ ablations: each changes one thing
+
+FRAM = lambda: (torch.randn(20, 15), torch.randint(0, 20, (2, 60)), torch.arange(20))
+ECG = lambda: (torch.randn(4, 200, 12), torch.randn(4, 12, 2))
+ABLATIONS = [  # network, change, parameters removed (-) or added (+) relative to the manuscript's network
+    (FraminghamNet, {"learn_scales": False}, -2), (PTBXLNet, {"learn_scales": False}, -2),
+    (FraminghamNet, {"graph": False}, -(8752 + 2 + 16 * 128)), (PTBXLNet, {"graph": False}, -(5424 + 2 + 16 * 128)),
+    (FraminghamNet, {"sequence": "mlp"}, 15 * 128 + 128 + 128 * 64 + 64 - 265_280),
+    (PTBXLNet, {"sequence": False}, -(65_568 + 2 + 32 * 128)),
+    (FraminghamNet, {"attention": False}, -16_640), (PTBXLNet, {"attention": False}, -4_224),
+    (FraminghamNet, {"repeats": 1}, 0), (FraminghamNet, {"repeats": 10}, 0),
+    (PTBXLNet, {"lead_identity": True}, 12 * 256 + 2 * 12 * 128)]
+
+
+@pytest.mark.parametrize("net,change,params", ABLATIONS)
+def test_ablation_changes_only_the_named_part(net, change, params):
+    x, base, m = (FRAM if net is FraminghamNet else ECG)(), net(), net(**change)
+    assert count(m) - count(base) == params
+    shapes = lambda n: {k: v.shape for k, v in n.state_dict().items()}
+    touched = {k.split(".")[0] + "." + k.split(".")[1] for k in shapes(base).keys() ^ shapes(m).keys()} | {
+        ".".join(k.split(".")[:2]) for k in shapes(base).keys() & shapes(m).keys() if shapes(base)[k] != shapes(m)[k]}
+    allowed = {"learn_scales": {"fusion.gamma", "fusion.delta"}, "graph": {"spatial.gat1", "spatial.gat2", "fusion.W1"},
+               "attention": {"temporal.Wh", "temporal.v"}, "repeats": set(), "lead_identity": {"spatial.gat1", "temporal.lstm"},
+               "sequence": {"temporal." + p for p in ("lstm", "norm", "Wh", "v", "project", "net")} | {"fusion.W1"}}[next(iter(change))]
+    assert touched <= allowed
+    y = m(*x)[0]
+    y.square().sum().backward()
+    assert y.shape == base(*x)[0].shape
+    unused = {n for n, p in m.named_parameters() if p.grad is None or p.grad.abs().sum() == 0}
+    # With one step the LSTM starts from a zero state and the attention has nothing to choose from: both do nothing.
+    one_step = {n for n, _ in m.named_parameters() if "weight_hh" in n or n.startswith(("temporal.Wh", "temporal.v"))} if change == {"repeats": 1} else set()
+    assert unused == one_step
+
+
+@pytest.mark.parametrize("net", [FraminghamNet, PTBXLNet])
+@pytest.mark.parametrize("gat,lstm", [(1, 1), (2, 1), (2, 3)])
+def test_published_configurations_1_to_3(net, gat, lstm):
+    m = net(learn_scales=False, gat_layers=gat, lstm_layers=lstm, dense=1).eval()
+    assert (m.spatial.gat1 is None) == (gat == 1) and m.temporal.lstm.num_layers == lstm and m.fusion.W2 is None
+    m(*(FRAM if net is FraminghamNet else ECG)())
+
+
+def test_lead_identity_lets_the_network_tell_the_leads_apart():
+    m, order = PTBXLNet(lead_identity=True).double().eval(), torch.randperm(12)
+    w, s = torch.randn(2, 200, 12).double(), torch.randn(2, 12, 2).double()
+    assert not torch.allclose(m(w[:, :, order], s[:, order])[0], m(w, s)[0])
+
+
+def test_number_of_copies_changes_the_output():
+    a, b, x = FraminghamNet().eval(), FraminghamNet(repeats=1).eval(), FRAM()
+    b.load_state_dict(a.state_dict())
+    assert not torch.allclose(a(*x)[0], b(*x)[0])

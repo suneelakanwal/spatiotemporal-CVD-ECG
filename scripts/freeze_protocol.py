@@ -16,5 +16,9 @@ ap = argparse.ArgumentParser()
 ap.add_argument("--approved-by", required=True)
 ap.add_argument("--lock", required=True)
 ap.add_argument("--config", default=str(ROOT / "configs/framingham_corrected.yaml"))
+ap.add_argument("--conditional", nargs="*", default=[], help="lower-priority models to include")
 a = ap.parse_args()
-print(freeze(yaml.safe_load(open(a.config)), a.approved_by, a.lock))
+cfg = yaml.safe_load(open(a.config))
+for m in a.conditional:
+    cfg["models"][m] = cfg["conditional_models"][m]
+print(freeze(cfg, a.approved_by, a.lock))

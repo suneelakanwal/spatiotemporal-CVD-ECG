@@ -1,16 +1,62 @@
-# PTB-XL 1.0.3, manuscript architecture. Data section only: models and comparisons are added after the protocol is approved.
+# PTB-XL 1.0.3, manuscript architecture, baselines and ablations. NOT frozen: the official data cannot be used for training, and
+# fold 10 cannot be read, without a lock file.
 dataset:
   version: 1.0.3
+  verify: true                    # compare the tables with the published checksums
+  target: diagnostic superclasses
   sampling_rate: 100
   folds: {train: [1, 2, 3, 4, 5, 6, 7, 8], validation: [9], test: [10]}
-  primary_task: multi_label       # five independent sigmoid outputs, all recordings
-  secondary_task: single_label    # softmax over five classes, only recordings with exactly one superclass
 preprocessing:
   band_hz: [0.5, 40]
   window_seconds: 2
   stride_seconds: 1
   amplitude_limits_mv: [0.05, 5.0]   # SD over the whole 12-lead raw segment; fixed values, same rule in every partition
-  noise_mv: 0.01                     # training windows only
+  noise_mv: 0.01                     # training windows only, new noise in every epoch
   lead_features: mean and SD of the filtered signal, before z-scoring
-network: {hidden: 32, dropout: 0.3}
-training: {optimiser: adamw, lr: 0.001, weight_decay: 0.0001, batch: 32, max_epochs: 50, primary_loss: focal_bce, secondary_loss: cross_entropy}
+
+evaluation:
+  seeds: [201, 202, 203, 204, 205]
+  bootstrap: 2000
+  primary_comparison: [proposed, resnet]
+  secondary_comparisons:             # Holm correction
+    - [proposed, scales_fixed]
+    - [proposed, no_gat]
+    - [proposed, no_bilstm]
+    - [proposed, cnn_bilstm]
+  exploratory_comparisons:           # never receive a decision
+    - [proposed, transformer]
+    - [proposed, lead_statistics]
+    - [proposed, lead_identity]
+  target_sensitivity: 0.80
+  target_specificity: 0.80
+
+robustness:                          # changes to test signals only; models are not retrained
+  models: [proposed, resnet]
+  noise_mv: [0.05, 0.1]
+  missing_leads: [1, 3, 6]
+
+# Values stated in the manuscript. Patience is not stated there.
+training: {lr: 0.001, weight_decay: 0.0001, batch: 32, max_epochs: 50, patience: 10, one_cycle: false}
+
+models:
+  proposed:        {network: gat_bilstm, loss: focal_bce}
+  five_class:      {network: gat_bilstm, task: single_label}       # softmax and cross-entropy; recordings with exactly one superclass
+  # baselines
+  lead_statistics: {network: logreg}
+  # Settings of the public benchmark: one-cycle schedule over 50 epochs, so all epochs are run and the best one is kept.
+  resnet:          {network: resnet1d_wang, loss: bce, training: {lr: 0.01, weight_decay: 0.01, batch: 128, patience: null, one_cycle: true}}
+  cnn_bilstm:      {network: conv_bilstm, loss: focal_bce}
+  transformer:     {network: transformer, loss: focal_bce}
+  # ablations: one change each
+  scales_fixed:    {network: gat_bilstm, loss: focal_bce, options: {learn_scales: false}}
+  no_gat:          {network: gat_bilstm, loss: focal_bce, options: {graph: false}}
+  no_bilstm:       {network: gat_bilstm, loss: focal_bce, options: {sequence: false}}
+
+# Lower priority. Run only if time allows; never mixed silently with the models above.
+conditional_models:
+  mean_pooling:    {network: gat_bilstm, loss: focal_bce, options: {attention: false}}
+  lead_identity:   {network: gat_bilstm, loss: focal_bce, options: {lead_identity: true}}
+  after_zscore:    {network: gat_bilstm, loss: focal_bce, lead_features: after_zscore}
+  configuration_1: {network: gat_bilstm, loss: focal_bce, options: {learn_scales: false, gat_layers: 1, lstm_layers: 1, dense: 1}}
+  configuration_2: {network: gat_bilstm, loss: focal_bce, options: {learn_scales: false, gat_layers: 2, lstm_layers: 1, dense: 1}}
+  configuration_3: {network: gat_bilstm, loss: focal_bce, options: {learn_scales: false, gat_layers: 2, lstm_layers: 3, dense: 1}}
