@@ -1,12 +1,12 @@
 \begin{table*}[t]\centering\small
-\caption{\rev{Published results on the PTB-XL superclass task with the official folds (test on fold 10; values in \%). Values are taken from the cited papers and refer to the \emph{multi-label} task, so only the last row is comparable with them.}}\label{tab:literature}
+\caption{\rev{Published results on the PTB-XL superclass task with the official folds (test on fold 10; values in \%). Values are taken from the cited papers and refer to the \emph{multi-label} task, so only the last row is comparable with them.}}\label{tab:merged-comparison}
 \begin{tabular}{@{}lllrr@{}}\toprule
 Model & Type & Input & Macro AUC & Macro F1\\\midrule
-xresnet1d101 \cite{strodthoff} & CNN & Waveform & 92.8 & --\\
-resnet1d\_wang \cite{strodthoff} & CNN & Waveform & 93.0 & --\\
-Bi-LSTM \cite{strodthoff} & RNN & Waveform & 92.1 & --\\
-Wavelet + NN \cite{strodthoff} & Feature-based & Wavelet features & 87.4 & --\\
-MSW-Transformer \cite{msw} & Transformer & Waveform & 92.0 & 77.9\\
-xLSTM-ECG \cite{xlstm} & Extended LSTM & Time and frequency features & 91.1 & --\\\midrule
+xresnet1d101 \cite{strodthoff2021deep} & CNN & Waveform & 92.8 & --\\
+resnet1d\_wang \cite{strodthoff2021deep} & CNN & Waveform & 93.0 & --\\
+Bi-LSTM \cite{strodthoff2021deep} & RNN & Waveform & 92.1 & --\\
+Wavelet + NN \cite{strodthoff2021deep} & Feature-based & Wavelet features & 87.4 & --\\
+MSW-Transformer \cite{cheng2023msw} & Transformer & Waveform & 92.0 & 77.9\\
+xLSTM-ECG \cite{kang2025xlstm} & Extended LSTM & Time and frequency features & 91.1 & --\\\midrule
 Proposed, multi-label & GAT + Bi-LSTM & Waveform and lead descriptors & \MlAuc & \MlMf\\\bottomrule
 \end{tabular}\end{table*}

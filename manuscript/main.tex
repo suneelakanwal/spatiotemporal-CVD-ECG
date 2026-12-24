@@ -1,35 +1,66 @@
 \documentclass[final,5p,times,twocolumn]{elsarticle}
-\usepackage[T1]{fontenc}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{textcomp}
 \usepackage[utf8]{inputenc}
-\usepackage{amsmath,amssymb,booktabs,graphicx,algorithm,algpseudocode,xcolor,url,array}
+\usepackage{graphicx}
+\usepackage{subcaption}
+\usepackage{adjustbox}
+\usepackage{float}
+\usepackage{comment}
+\usepackage{xcolor}
+\usepackage{tabularx}
+\usepackage{booktabs}
+\usepackage{threeparttable}
+\usepackage{multirow}
+\usepackage{tablefootnote}
+\usepackage{caption}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage{longtable}
 \usepackage[hidelinks]{hyperref}
+\usepackage{array,url}
 \usepackage{epstopdf}
-% ---- change marking: comment out the first line and use the second one for the clean version ----
-% \authorcheck marks the few statements that only the authors can complete; none may remain at submission
-\newcommand{\authorcheck}[1]{{\color{red}[Authors: #1]}}
+% ---- change marking: everything new or changed is blue; use the second definition for a clean version ----
 \newcommand{\rev}[1]{{\color{blue}#1}}
 %\newcommand{\rev}[1]{#1}
+% statements that only the authors can complete (red); none may remain at submission
+\newcommand{\authorcheck}[1]{{\color{red}[Authors: #1]}}
 \input{numbers}
+\input{answers}
 \journal{Expert Systems with Applications}
-\makeatletter\def\NAT@spacechar{~}\makeatother
+\date{}
 \begin{document}
+
 \begin{frontmatter}
+
 \title{Adaptive Graph-Temporal Learning for Cardiovascular Risk Prediction and ECG Diagnostic Classification}
-\author[uw]{Suneela Kanwal}\ead{suka0029@student.hv.se}
-\author[du]{Fatemeh Ansarizadeh\corref{cor1}}\ead{f.ansarizadeh@deakin.edu.au}
-\author[du]{Chandan Karmakar}\ead{karmakar@deakin.edu.au}
-\address[uw]{University West, Trollh\"attan, 461 86, Sweden}
-\address[du]{Deakin University, Melbourne, 3125, Victoria, Australia}
+
+\author[a]{Suneela Kanwal\corref{cor1}}
+\ead{suka0029@student.hv.se}
+\author[b]{Fatemeh Ansarizadeh}
+\ead{f.ansarizadeh@deakin.edu.au}
+\author[b]{Chandan Karmakar}
+\ead{karmakar@deakin.edu.au}
+
 \cortext[cor1]{Corresponding author}
+
+\address[a]{University West, Trollh\"attan, 461 86, Sweden}
+\address[b]{Deakin University, Melbourne, 3125, Victoria, Australia}
+
 \input{sections/abstract}
 \begin{keyword}
 Attention mechanism \sep graph attention network \sep graph neural network \sep spatiotemporal fusion
 \end{keyword}
+
 \end{frontmatter}
+
 \input{sections/intro_related}
 \input{sections/method}
 \input{sections/results}
 \input{sections/discussion}
+\input{sections/conclusion}
 \input{sections/backmatter}
-\input{bibliography}
+
+\bibliographystyle{IEEEtran}
+\bibliography{Bibliography}
 \end{document}

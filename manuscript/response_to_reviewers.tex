@@ -1,9 +1,9 @@
 \documentclass[11pt]{article}
-\usepackage[T1]{fontenc}\usepackage[utf8]{inputenc}
+\usepackage[utf8]{inputenc}
 \usepackage[margin=2.4cm]{geometry}\usepackage{booktabs,xcolor,amsmath,parskip,xr,longtable,array}
 \usepackage[hidelinks]{hyperref}
 \externaldocument{main}
-\input{numbers}
+\input{numbers}\input{answers}
 \newcommand{\rev}[1]{#1}
 \newcommand{\com}[2]{\par\bigskip\noindent\fcolorbox{gray!60}{gray!10}{\parbox{\dimexpr\linewidth-2\fboxsep-2\fboxrule}{\textbf{#1.} #2}}\par\nopagebreak\smallskip}
 \newcommand{\ans}{\noindent\textbf{Response.} }
@@ -22,34 +22,34 @@ We thank the three reviewers for their careful reading. Their questions about in
 We re-implemented the architecture as described in the paper, trained all components end to end on the official labels and folds, and fitted every data-dependent step on training data only. The new results are substantially lower:
 \begin{center}\small\begin{tabular}{lll}\toprule
 Quantity & Submitted & Revised\\\midrule
-Framingham accuracy (5-fold CV) & 88.73\% & \FrProposedAcc\%\\
-Framingham AUC-ROC & 94.57\% & \FrProposedAuc\%\\
-Framingham F1-score (CHD) & 88.22\% / 0.90 & \FrProposedFone\%\\
-PTB-XL five-class accuracy (fold 10) & 96\% / 97\% & \PtProposedAcc\%\\
-PTB-XL five-class macro F1 & 0.97 (Table 5), 0.83 implied by Table 8 & \PtProposedMf\%\\
+Framingham accuracy (5-fold CV) & 88.73\% & \FrEnsAcc\%\\
+Framingham AUC-ROC & 94.57\% & \FrEnsAuc\%\\
+Framingham F1-score (CHD) & 88.22\% / 0.90 & \FrEnsFone\% (macro F1 \FrEnsMf\%)\\
+PTB-XL five-class accuracy (fold 10) & 96\% / 97\% & \PtEnsAcc\%\\
+PTB-XL five-class macro F1 & 0.97 (Table 5), 0.83 implied by Table 8 & \PtEnsMf\%\\
 PTB-XL NORM vs.\ Non-NORM accuracy & 96.20\% & \TriArgmaxAcc\%\\\bottomrule
 \end{tabular}\end{center}
 The conclusions, abstract, title-page highlights and claims have been revised accordingly. The architecture is unchanged\PoolNote. Changed text is blue in the marked manuscript. The code, the raw results behind each table, and the scripts that generate the tables are in the public repository.
 \section*{Reviewer 1}
 \com{R1.1}{The novelty should be more clearly established against existing GNN--LSTM and attention-based healthcare models.}
 \ans We agree that GNN--LSTM hybrids and attention are established, and we no longer claim them as new. The contribution is now stated as (i) one decoupled design instantiated for two modalities and (ii) a controlled, leakage-free measurement of what each component adds, including a fixed-scalar control. A new table contrasts the work with eight graph, temporal and fusion models.
-\chg Introduction (contribution list), Section~\ref{sec:related}, Table~\ref{tab:positioning}.
+\chg Introduction (contribution list), Section~\ref{sec: Related Work}, Table~\ref{tab:positioning}.
 
 \com{R1.2}{Clarify whether the architecture is genuinely generalizable across modalities or represents two separately configured models.}
 \ans These are two separately configured and separately trained instances of a shared design. They share the layer types and the fusion head; no weights are transferred. We say this explicitly and have removed statements that suggested cross-modality generalization.
-\chg Introduction, Section~\ref{sec:arch}, Table~\ref{tab:hyper}, Conclusion.
+\chg Introduction, Section~\ref{Model architecture}, Table~\ref{tab:training_config}, Conclusion.
 
 \com{R1.3}{The Framingham sequence is a replication and not temporal information. The justification and contribution of Bi-LSTM in this setting need further explanation.}
 \ans The reviewer is right. The replication adds no information, and on this dataset the Bi-LSTM acts only as a non-linear encoder of a static vector. We tested whether it is needed. \StaticAnswer.
-\chg Sections~\ref{sec:prep} and~\ref{sec:static}, Table~\ref{tab:sens}, Section~\ref{sec:limits}.
+\chg Sections~\ref{subsec:Data processing} and~\ref{sec:static}, Table~\ref{tab:sens}, Section~\ref{sec:limits}.
 
 \com{R1.4}{The graph construction and patient-level partitioning require greater clarification to rule out leakage, particularly in the patient-similarity graph.}
-\ans Patients are split first. The graph, including the kernel width, is then built from the training part only. Validation and test patients are attached by directed edges \emph{from} their five nearest training patients; they receive messages and never send any, so no held-out patient can influence training or another held-out prediction. The ECG graph connects the 12 leads of one recording and cannot link patients. PTB-XL folds were checked: no patient appears in two of them.
-\chg Section~\ref{sec:graph} (``No leakage through the graph''), Section~\ref{sec:protocol}.
+\ans Patients are split first. The graph, including the kernel width, is then built from the training part only. Validation and test patients are attached by directed edges \emph{from} their nearest training patients; they receive messages and never send any, so no held-out patient can influence training or another held-out prediction. The ECG graph connects the 12 leads of one recording and cannot link patients. PTB-XL folds were checked: no patient appears in two of them.
+\chg Section~\ref{subsec:Graph learning for spatial dependencies} (``No leakage through the graph''), Section~\ref{subsec: model evaluation}.
 
 \com{R1.5}{Provide more details about model training, hyperparameter selection, early stopping, and validation.}
-\ans All details are now given: the 15\% validation part inside each training fold, the nested grid (learning rate, dropout), early stopping with patience of six epochs, the source of the decision threshold, seeds, loss weights, and the selection of the ECG settings on fold 9. The code with exact package versions is public.
-\chg Section~\ref{sec:protocol}, Section~\ref{sec:setup}, Table~\ref{tab:hyper}, repository README.
+\ans All details are now given: the 15\% validation part inside each training fold, the nested grid (resampling, learning rate, dropout, weight decay), early stopping with patience of six epochs, the source of the decision threshold, seeds, loss weights, and the selection of the ECG settings on fold 9. The code with exact package versions is public.
+\chg Section~\ref{subsec: model evaluation}, Section~\ref{sec: Experiment and results}, Table~\ref{tab:training_config}, repository README.
 
 \com{R1.6}{There are inconsistencies in the reported metrics (88.73\% vs.\ 90\%; 96\% vs.\ 97\%).}
 \ans The values came from different runs with different protocols, and some could not be reproduced at all (see the notice above). There is now one protocol per dataset. All tables and in-text numbers are generated by a script from the same result files, so they cannot diverge.
@@ -57,15 +57,15 @@ The conclusions, abstract, title-page highlights and claims have been revised ac
 
 \com{R1.7}{The ablation study should be strengthened, particularly the contribution of adaptive fusion and temporal attention.}
 \ans We added four controls to Configurations 1--4: scalars fixed at one, no temporal attention, GAT only, and Bi-LSTM only, each with at least three seeds, confidence intervals and adjusted $p$-values. \AblationAnswer
-\chg Section~\ref{sec:ablation}, Table~\ref{tab:ablation}.
+\chg Section~\ref{subsec: ablation}, Table~\ref{tab:ablation-merged}.
 
 \com{R1.8}{The clinical significance of the SHAP explanations and temporal attention should be validated more carefully.}
 \ans We agree that attention weights do not establish interpretability. We added a deletion test for SHAP, an occlusion test for attention, and a stability analysis over seeds. \ExplainAnswer{} We removed the claim that the explanations are clinically verified; that would need a reader study with cardiologists.
-\chg Sections~\ref{sec:interp-method} and~\ref{sec:interp}, Table~\ref{tab:explain}.
+\chg Sections~\ref{subsec:model_interpretability} and~\ref{subsec:interpretability_considerations}, Table~\ref{tab:explain}.
 
 \com{R1.9}{Include statistical significance testing and confidence intervals when comparing with existing methods.}
 \ans Added. Framingham: 95\% intervals over folds and the corrected resampled $t$-test. PTB-XL: a bootstrap over patients with 2,000 replicates. $p$-values in the ablation table are Holm-adjusted. Since such tests need predictions on the same patients, they are applied to baselines that we trained ourselves; published values are listed separately without a test.
-\chg Section~\ref{sec:protocol}, Tables~\ref{tab:cv}, \ref{tab:baselines}, \ref{tab:ablation}.
+\chg Section~\ref{subsec: model evaluation}, Tables~\ref{tab:kfold-cv-results}, \ref{tab:baselines}, \ref{tab:ablation-merged}.
 
 \com{R1.10}{The limitations should discuss representativeness, external validation, scalability, and distribution shifts.}
 \ans A dedicated subsection now covers each of these points.
@@ -73,55 +73,55 @@ The conclusions, abstract, title-page highlights and claims have been revised ac
 
 \section*{Reviewer 2}
 \com{Strength 3 (request)}{Confirm whether imputation and robust scaling were fitted only on training data within each fold.}
-\ans In the submitted version they were not; this was an error. In the revision, the imputer, the scaler, SMOTE, and the graph are fitted on the training part of each fold only.
-\chg Section~\ref{sec:prep}.
+\ans In the submitted version they were not; this was an error. In the revision, the imputer, the scaler, SMOTE (where it is used as a comparison), and the graph are fitted on the training part of each fold only.
+\chg Section~\ref{subsec:Data processing}.
 
 \com{R2.1}{Internal consistency of the Framingham results: provide the raw confusion matrix and class counts for Table 3 and clarify how the held-out results relate to the cross-validation.}
-\ans The reviewer's calculation is correct, and it exposed the error. The original matrix was TN = 1,029, FP = 26, FN = 191, TP = 911, i.e., a test set with 51\% CHD, because SMOTE had been applied before the split. It did not have the natural class distribution, contrary to what we wrote. In the revision there is a single protocol: every patient is predicted once as a member of a test fold. The pooled counts are TN = \FramTN, FP = \FramFP, FN = \FramFN, TP = \FramTP{} (3,596 negative and 644 positive patients), which reproduce every value in Table~\ref{tab:main}. We also measured the effect of the wrong order: with the same model, applying SMOTE before the split raises the AUC from \FrProposedAuc\% to \FrLeakyAuc\% and the accuracy from \FrProposedAcc\% to \FrLeakyAcc\%.
-\chg Tables~\ref{tab:main}, \ref{tab:cv} and~\ref{tab:smote}; Section~\ref{sec:why}.
+\ans The reviewer's calculation is correct, and it exposed the error. The original matrix was TN = 1,029, FP = 26, FN = 191, TP = 911, i.e., a test set with 51\% CHD, because SMOTE had been applied before the split. It did not have the natural class distribution, contrary to what we wrote. In the revision there is a single protocol: every patient is predicted once as a member of a test fold. The pooled counts are TN = \FramTN, FP = \FramFP, FN = \FramFN, TP = \FramTP{} (3,596 negative and 644 positive patients), which reproduce every value in Table~\ref{tab:results}. We also measured the effect of the wrong order: with the same model, applying SMOTE before the split raises the AUC from \FrProposedAuc\% to \FrLeakyAuc\% and the accuracy from \FrProposedAcc\% to \FrLeakyAcc\%.
+\chg Tables~\ref{tab:results}, \ref{tab:kfold-cv-results} and~\ref{tab:smote_effect}; Section~\ref{sec:why}.
 
 \com{R2.2}{Consistency of the PTB-XL results: identify the task, test split, unit of evaluation, and averaging for each result.}
 \ans The reviewer is right that the submitted values were mutually incompatible. They could not be reproduced and are withdrawn. In the revision, the split is always fold 10, the unit is always the recording (mean probability of its nine windows), and the task and averaging are given in each caption. Five-class accuracy is \PtProposedAcc\% (95\% CI \PtProposedAccCi) and macro F1 \PtProposedMf\%; the binary view has its own table.
-\chg Eq.~(\ref{eq:rec}), Tables~\ref{tab:main}, \ref{tab:perclass}, \ref{tab:triage}, Abstract, Conclusion.
+\chg Eq.~(\ref{eq:rec}), Tables~\ref{tab:results}, \ref{tab:classification_metrics}, \ref{tab:triage}, Abstract, Conclusion.
 
 \com{R2.3}{Handling of PTB-XL labels: explain how recordings with multiple superclasses were handled and report counts and class distribution per split.}
 \ans The primary five-class task uses the 16,244 recordings with exactly one superclass, without a priority rule. 5,144 recordings with two or more and 411 with none are excluded from it. Table~\ref{tab:classdist} gives recordings, patients and class counts per split. For comparability with the standard benchmark, we added the multi-label task on all labelled recordings: the macro AUC is \MlAuc\% on \MlN{} test recordings, compared with about 92--93\% for the reference models of Strodthoff et al.
-\chg Section~\ref{sec:data}, Table~\ref{tab:classdist}, Section~\ref{sec:multilabel}.
+\chg Section~\ref{Datasets}, Table~\ref{tab:classdist}, Section~\ref{sec:multilabel}.
 
 \com{R2.4}{Interpretation of temporal modelling in Framingham; compare with an MLP, a single-step input, and alternative repetition lengths.}
 \ans All requested comparisons were made on identical folds: MLP \FrMlpAuc\%, $W=1$ \FrWoneAuc\%, $W=5$ \FrProposedAuc\% AUC, with $W=3$ and $W=10$ in Table~\ref{tab:sens}. \StaticAnswer. We state that the Framingham results give no evidence on within-patient dynamics.
-\chg Sections~\ref{sec:prep}, \ref{sec:static} and~\ref{sec:limits}; Tables~\ref{tab:baselines} and~\ref{tab:sens}.
+\chg Sections~\ref{subsec:Data processing}, \ref{sec:static} and~\ref{sec:limits}; Tables~\ref{tab:baselines} and~\ref{tab:sens}.
 
 \com{R2.5}{Contribution of the scalar-weighted fusion: compare with an identical model whose scalars are fixed at 1, report variability over seeds, and examine training stability.}
 \ans We agree with the argument and now state it in the paper: the first affine layer can absorb the scalars, so they add no capacity. \FusionAnswer
-\chg Section~\ref{sec:fusion} (``What the scalars can and cannot do''), Section~\ref{sec:ablation}, Table~\ref{tab:ablation}.
+\chg Section~\ref{subsec: feature fusion} (``What the scalars can and cannot do''), Section~\ref{subsec: ablation}, Table~\ref{tab:ablation-merged}.
 
 \section*{Reviewer 3}
 \com{R3.1}{More detailed explanations and illustrative examples of the graph structures.}
-\ans We rewrote the section, added a worked example of one patient with real values and attention weights, a clinical reading of the lead graph, and redrew Fig.~\ref{fig:arch}.
-\chg Section~\ref{sec:graph}, Table~\ref{tab:neighbours}, Fig.~\ref{fig:arch}.
+\ans We rewrote the section, added a worked example of one patient with real values and attention weights, a clinical reading of the lead graph, and redrew Fig.~\ref{fig:heart-failure-architecture}.
+\chg Section~\ref{subsec:Graph learning for spatial dependencies}, Table~\ref{tab:patient-neighbors}, Fig.~\ref{fig:heart-failure-architecture}.
 
 \com{R3.2}{It is unclear how potential synthetic data artifacts impact model generalization.}
 \ans We compared no resampling, SMOTE, and SMOTE-NC on identical folds and added calibration. \SmoteAnswer
-\chg Section~\ref{sec:smote}, Table~\ref{tab:smote}, Fig.~\ref{fig:calib}.
+\chg Section~\ref{sec:smote}, Table~\ref{tab:smote_effect}, Fig.~\ref{fig:calib}.
 
 \com{R3.3}{Excluding recordings that do not map to the five classes may introduce selection bias.}
 \ans We now quantify the exclusions and distinguish two kinds: recordings without a superclass (411, 1.9\%) and recordings with several (5,144, 23.6\%). The second group matters more. The multi-label experiment includes it, and the implications are discussed.
-\chg Sections~\ref{sec:data}, \ref{sec:multilabel} and~\ref{sec:limits}.
+\chg Sections~\ref{Datasets}, \ref{sec:multilabel} and~\ref{sec:limits}.
 
 \com{R3.4}{Include works on temporal modelling such as LGTD, and 3--5 recent graph architectures such as GraphMamba.}
 \ans Added: LGTD; and Graph WaveNet, GPS, Graph Mamba Networks, GraphMamba for whole-slide images, a parallel GNN--Mamba model, and GraphECG, with their relation to our design.
-\chg Section~\ref{sec:related}, Table~\ref{tab:positioning}.
+\chg Section~\ref{sec: Related Work}, Table~\ref{tab:positioning}.
 
 \com{R3.5}{Integration with EHR systems, data privacy, and real-time constraints are not addressed.}
 \ans We added a discussion of each. One point is specific to our design: the patient graph needs training patients at inference time, so a deployment carries patient-level data. Latency was re-measured on one CPU thread.
-\chg Section~\ref{sec:deploy}, Table~\ref{tab:eff}.
+\chg Section~\ref{sec:deploy}, Table~\ref{tab:computational-efficiency}.
 
 \com{R3.6}{Confusion matrices contrasting triage vs.\ full multi-class predictions could illuminate trade-offs.}
-\ans Both matrices are now shown side by side for the same predictions, with three operating points for the triage view. \TriageAnswer
-\chg Section~\ref{sec:triage}, Fig.~\ref{fig:cm}, Table~\ref{tab:triage}.
+\ans Both matrices are now shown for the same predictions, with three operating points for the triage view. \TriageAnswer
+\chg Section~\ref{sec:triage}, Figs.~\ref{fig:multiclass-confusion} and~\ref{fig:triage-confusion}, Table~\ref{tab:triage}.
 
 \com{R3.7}{A more extensive comparison with transformer-based approaches or multimodal fusion models.}
 \ans The former comparison table mixed studies with different tasks and datasets, which could not support a ranking. It is replaced by two tables: baselines trained by us under the same protocol, and published PTB-XL superclass results, including MSW-Transformer and xLSTM-ECG, with their task definition. Multimodal EHR--ECG fusion is discussed in the related work. \SotaAnswer
-\chg Tables~\ref{tab:baselines} and~\ref{tab:literature}, Section~\ref{sec:compare}.
+\chg Tables~\ref{tab:baselines} and~\ref{tab:merged-comparison}, Section~\ref{sec:compare}.
 \end{document}

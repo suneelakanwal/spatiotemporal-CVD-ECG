@@ -51,7 +51,7 @@ def fig_ptb():
     torch.set_num_threads(2)
     r = np.load(f"{pruns}/proposed__s42.npz"); y, q = r["ye"].argmax(1), r["pe"].argmax(1)
     e = np.mean([np.load(f)["pe"] for f in sorted(glob.glob(f"{pruns}/proposed__s*.npz"))], 0).argmax(1)      # seed ensemble
-    cm(multi_cm(y, e), CL, "confusion_matrix_cvd")
+    cm(multi_cm(y, e), CL, "confusion_matrix_balanced_ptbxl")
     cm(multi_cm((y > 0).astype(int), (e > 0).astype(int), 2), ["NORM", "Non-NORM"], "confusion_matrix_triage")
     c = torch.load(f"{pruns}/proposed__s42.pt", weights_only=False)
     m = ECGNet(**{"lead_pool": c["hp"]["lead_pool"], **c["cfg"]}); m.load_state_dict(c["state"]); m.eval()
@@ -59,7 +59,7 @@ def fig_ptb():
     with torch.no_grad():
         for b in np.array_split(te, 30): F.append(m(*windows(X, b, [4] * len(b), c["stats"]), return_features=True)[1].numpy())
         F = np.concatenate(F)
-        scatter(TSNE(2, perplexity=30, random_state=42, init="pca").fit_transform(F), y, CL, "tsne_ptbxl", "Superclass")
+        scatter(TSNE(2, perplexity=30, random_state=42, init="pca").fit_transform(F), y, CL, "Fused_D2", "Superclass")
         # attention example: the correctly classified MI test recording with the median confidence
         ok = np.where((y == 1) & (q == 1))[0]; i = ok[np.argsort(r["pe"][ok, 1])[len(ok) // 2]]
         x, nd = windows(X, te[[i]], [4], c["stats"]); a = m(x, nd, return_attention=True)[1][0].numpy()
@@ -82,7 +82,7 @@ def fig_shap():
         ax.scatter(p, r + rng.uniform(-.38, .38, len(p)) * den, c=rk, cmap=cmap, s=9, linewidths=0)
     ax.axvline(0, c="0.4", lw=1); ax.set_yticks(range(12), [nm[j] for j in o]); ax.invert_yaxis(); ax.grid(axis="x", c="0.88")
     ax.set_xlabel("SHAP value (effect on P(Non-NORM))")
-    cb = fig.colorbar(plt.cm.ScalarMappable(cmap=cmap), ax=ax, aspect=40); cb.set_ticks([0, 1], labels=["Low", "High"]); cb.set_label("Feature value"); save("shap_fused_ptbxl")
+    cb = fig.colorbar(plt.cm.ScalarMappable(cmap=cmap), ax=ax, aspect=40); cb.set_ticks([0, 1], labels=["Low", "High"]); cb.set_label("Feature value"); save("ecg-shap")
 
 
 def fig_fram():
@@ -94,7 +94,7 @@ def fig_fram():
     r, net, X, G = train_net(D, 42, keep=True, **hp); net.eval()
     n0 = len(D["Xt"]) + len(D["Xv"]); idx = torch.arange(n0, len(X))
     with torch.no_grad(): F = net(X, idx, G, return_features=True)[1].numpy()
-    scatter(TSNE(2, perplexity=30, random_state=42, init="pca").fit_transform(F), D["ye"], ["No CHD (0)", "CHD (1)"], "tsne_framingham", "TenYearCHD")
+    scatter(TSNE(2, perplexity=30, random_state=42, init="pca").fit_transform(F), D["ye"], ["No CHD (0)", "CHD (1)"], "tsne_learned_fused_representationd1", "TenYearCHD")
     # calibration, pooled out-of-fold predictions, seed 42
     fig, ax = plt.subplots(figsize=(8, 6), layout="constrained"); ax.plot([0, 1], [0, 1], c="0.5", ls=":", lw=1.5)
     for k, (n, l) in enumerate((("proposed", "Proposed (no resampling)"), ("smote", "Proposed (SMOTE)"), ("lr", "Logistic regression"))):

@@ -56,5 +56,5 @@ ax.add_patch(Ellipse((538, 1389), 250, 170, fc="#FFD699", ec="k", lw=1.6)); T(53
 panel(785, 1125, 1371, 1564); box(909, 1162, 1245, 1234, "Classification", "#C5FBE8", fs=12.5)
 box(812, 1360, 892, 1440, "$F$", "#C5FBE8", "#5B9DFF", 12); box(1010, 1315, 1075, 1485, "Linear", "#5B9DFF", fs=11, rot=90, round_=8); box(1262, 1360, 1342, 1440, r"$\hat{y}$", "#C5FBE8", "#5B9DFF", 12)
 T(852, 1310, "fused\nfeatures", 9.5); T(1302, 1322, "output", 9.5); ax.plot([892, 1010], [1400, 1400], c="k", lw=1.2); A((1075, 1400), (1260, 1400), 1.2, "->", ms=11); T(1165, 1362, "Sigmoid /\nSoftmax", 9)
-for e in ("eps", "pdf"): fig.savefig(f"{sys.argv[1]}/architecture.{e}")
+for e in ("eps", "pdf"): fig.savefig(f"{sys.argv[1]}/HF.{e}")
 fig.savefig("/tmp/architecture.png", dpi=110)

@@ -1,0 +1,11 @@
+\section{Conclusion} \label{sec: Conclusion}
+
+The proposed framework demonstrates that \rev{one} modality-aware spatiotemporal \rev{design can be applied to} heterogeneous clinical data sources, offering a practical and scalable direction for AI-driven healthcare prediction. By capturing spatial dependencies through graph-based learning and temporal dynamics via attention-enhanced Bi-LSTM, the model \rev{reaches the level of tuned standard models on Framingham. \ConclusionAblation}
+
+\rev{Leakage-free} evaluations on EHR and ECG datasets \rev{give} \rev{a macro} $F1$-score of $\rev{\FrEnsMfD}$ and AUC-ROC of $\rev{\FrEnsAuc}\%$ on the Framingham dataset, and an overall 5-class diagnostic accuracy of $\rev{\PtEnsAcc}\%$ on the PTB-XL dataset. When the five-class output is distilled into a binary triage view, it achieves a NORM-screening $F1$-score of $\rev{\NormF}$ and a Non-NORM $F1$-score of $\rev{\NonNormF}$. \rev{The framework is a research prototype; clinical use as a} diagnostic classifier \rev{or} cardiac screening layer \rev{would first require prospective validation}.
+
+Several limitations remain. The datasets are derived from single cohorts, requiring external validation for generalizability across broader hospital systems. Additionally, \rev{the Framingham data contain no longitudinal measurements}, and the impact of distribution shifts warrants further investigation.
+
+Future work will extend this framework to other cardiovascular prediction tasks, such as localized arrhythmia risk or acute myocardial infarction. Furthermore, we plan to integrate heterogeneous tabular EHR data and unstructured clinical modalities within a unified multimodal network to support advanced real-time inference.
+
+

@@ -28,8 +28,8 @@ python explain_ptbxl.py ptbxl100.npz runs/ptb runs/explain.npz 42,123,2025
 
 ## Figures, tables, manuscript
 ```bash
-python figure1.py ../manuscript/figures
-python figures.py framingham.csv runs/fram ptbxl100.npz runs/ptb runs/explain.npz ../manuscript/figures
+python figure1.py ../manuscript/Figures
+python figures.py framingham.csv runs/fram ptbxl100.npz runs/ptb runs/explain.npz ../manuscript/Figures
 python make_tables.py                                    # results/*.json -> tables/*.tex and numbers.tex
 cd ../manuscript && python refs.py sections/{abstract,intro_related,method,results,discussion,backmatter}.tex && pdflatex main && pdflatex main && pdflatex main
 ```

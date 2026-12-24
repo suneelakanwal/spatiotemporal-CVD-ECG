@@ -1,19 +1,63 @@
-\section{Discussion}\label{sec:discussion}
-\subsection{Training and performance of the proposed model}
-\DiscText
+\section{Discussions} \label{sec: discussions}
 
-\subsection{\rev{Why the results differ from the submitted version}}\label{sec:why}
-\rev{The submitted version reported 88.7\% accuracy and an AUC of 94.6\% on Framingham. We measured how much of this can be explained by applying SMOTE before the split. With the wrong order, and nothing else changed, the AUC of the proposed model rises from \FrProposedAuc{}\% to \FrLeakyAuc{}\% and that of a random forest from \FrRfAuc{}\% to \FrRfLeakyAuc{}\% (Table~\ref{tab:smote}). Synthetic patients are interpolated between real ones, so that near-copies of test patients enter the training data, and the test set becomes balanced. The remaining gap is due to further deviations in the earlier code: scaling and imputation on all data, input windows spanning several patients, and a threshold chosen on the evaluation data. For PTB-XL, the earlier accuracy of 96\% was obtained without the diagnostic labels and has no clinical meaning. Leakage of this kind is common in applied machine learning \cite{kapoor}, and very high accuracies on the public Framingham file should prompt a check of the order of operations.}
+Whereas earlier models were typically specialized for either multimodal EHR data or high-resolution physiological signals such as ECG (Table \ref{tab:merged-comparison}), the proposed framework \rev{can be configured for either}, extending applicability across diverse healthcare data~\cite{halim2023electrocardiogram}.
 
-\subsection{Comparisons with existing works}\label{sec:compare}
-\rev{The submitted version compared the model with values from \cite{r33,r34,r35} for Framingham-type data and \cite{r36,r5,r37,r38,r39,r32,r40} for ECG data. These studies differ in task, cohort, label definition, and in whether patients are separated between training and test data, so that a common ranking is not meaningful and has been removed. We use two comparisons instead: baselines trained by us on identical folds (Table~\ref{tab:baselines}), and published results on the PTB-XL superclass task with the official folds (Table~\ref{tab:literature}).} \CompareText
+\input{tables/comparison}
+
+\subsection{Training, Performance, and Interpretability of the Proposed Model}
+
+\TrainText
+
+The proposed model achieves \rev{a macro} F1-score of \rev{$\FrEnsMf\%$} on Framingham and \rev{$\PtEnsMf\%$} on PTB-XL. \DiscText
+
+The stronger PTB-XL results \rev{are consistent with} its high-resolution, continuous 12-lead recordings, providing dense temporal structure and consistent morphology, enabling spatial and temporal modeling. By contrast, Framingham's heterogeneous EHR measurements with \rev{a single visit}, imputed values, and demographic variability reduce information density and \rev{exclude} temporal modeling, consistent with prior findings that continuous, high-resolution ECG signals offer richer modeling information than typical EHR data~\cite{lalam2023ecg}.
+
+SMOTE, applied exclusively within training folds to avoid data leakage, \rev{does not improve discrimination} (Table~\ref{tab:smote_effect})\rev{: the AUC is \FrProposedAuc\% without and \FrSmoteAuc\% with it ($p=\FrSmoteP$), and validation data favored training without resampling in every fold, so the final model does not use it. Synthetic samples also distort the predicted risks, because the model learns a prevalence of 50\% instead of 15\%: the Brier score rises from \FrProposedBrier\% to \FrSmoteBrier\%, an effect also described for logistic regression \cite{vandengoorbergh2022harm}. SMOTE-NC, which keeps categorical variables valid, does not solve this (AUC \FrNcAuc\%).}
+
+\rev{\phantomsection\label{sec:why}The order of operations matters far more than the sampler. If SMOTE is applied before the split, near-copies of test patients enter the training data and the test set becomes balanced. With nothing else changed, the AUC of the proposed model then rises to \FrLeakyAuc\% and that of a random forest from \FrRfAuc\% to \FrRfLeakyAuc\%. Leakage of this kind is common in applied machine learning \cite{kapoor2023leakage}, and very high accuracies on the public Framingham file should prompt a check of this step.}
+
+\PerClassText
+
+\input{tables/smote}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.9\columnwidth]{Figures/confusion_matrix_balanced_ptbxl.eps}
+\caption{Confusion matrix for 5-class PTB-XL classification \rev{(fold 10, number of recordings, three-seed ensemble)}.}
+\label{fig:multiclass-confusion}
+\end{figure}
+
+\input{tables/perclass}
+
+The framework offers dual-level interpretability via spatial and temporal attention: GAT attention coefficients quantify neighboring-patient contributions in the Framingham KNN graph (Table~\ref{tab:patient-neighbors}), while Bi-LSTM attention highlights diagnostically relevant ECG segments (Fig.~\ref{fig:temporal-ptb}). This modular disentangling of spatial and temporal encoders \rev{allows the two sources of information to be inspected separately}, consistent with prior work showing that isolating graph-based feature relations from temporal dynamics \rev{can improve} clinical interpretability~\cite{escudero2025explainable} and \rev{foster} transparency and trust in high-stakes decision-making~\cite{yoon2022machine}. Future work will explore clinician-aligned validation of explanations\rev{, which our quantitative checks cannot replace}.
+
+\input{tables/neighbours}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.8\columnwidth]{Figures/fig_temporal_attention_ptbxl.eps}
+\caption{Temporal attention over a representative PTB-XL ECG segment, showing the normalized ECG trace (blue, left y-axis) and corresponding model-derived attention weights (red, right y-axis\rev{; 1 is uniform attention}) across time.}
+\label{fig:temporal-ptb}
+\end{figure}
+
+\subsection{Comparisons with the Existing Works}
+
+While recent foundation models have shown strong performance in medical imaging, they are not directly applicable to the structured EHR and multivariate ECG time-series data considered here. Table~\ref{tab:merged-comparison} presents a quantitative comparison against algorithms commonly used for cardiovascular risk prediction and ECG classification; \rev{the table now states the dataset behind each value. D}ifferences in task formulation, label definitions, and preprocessing pipelines make direct comparison challenging\rev{, since most of these studies use other cohorts and binary or beat-level labels, so no ranking should be derived from it. Like-for-like comparisons are given by the baselines on identical folds (Table~\ref{tab:baselines}) and by published PTB-XL superclass results on the official folds (Table~\ref{tab:ptbxl-sota}).} \CompareText
 
 \input{tables/literature}
-\subsection{Implementation and deployment}\label{sec:deploy}
-\rev{The Framingham experiments were run on a four-core CPU and the PTB-XL experiments on a single NVIDIA Tesla T4 GPU (Google Colab), with PyTorch 2.} Table~\ref{tab:eff} lists model size and inference time \rev{on one CPU thread. The Framingham branch has \FramParams{} parameters and the PTB-XL branch \PtbParams{}; the figures in the submitted version (8.24M and 30k) belonged to code that differed from the described model.} A complete 10-second ECG \rev{(nine windows) is classified in \PtMs{}~ms, far less than its recording time, so that a GPU is not required for inference.}
+
+\subsection{Implementation and Deployment}
+
+The model was trained using \rev{a four-core CPU (Framingham) and} NVIDIA Tesla T4 \rev{GPUs (PTB-XL, Kaggle)} with \rev{PyTorch 2}. These modest hardware requirements indicate the model can be deployed without prohibitive computational cost.
+
+The Framingham branch contains approximately \rev{0.29M} learnable parameters (2-layer multi-head GAT, 3-layer Bi-LSTM with 64 hidden units per direction, and feature fusion layers); the PTB-XL branch is highly compact at approximately \rev{86k} parameters, optimized with 32 hidden units per direction.
+
+Inference is efficient \rev{on a single CPU thread}: Framingham records require \rev{\FrMs~ms} per sample, while \rev{complete 10-second} PTB-XL records require \rev{\PtMs~ms} (Table~\ref{tab:computational-efficiency})\rev{, far less than their recording time}, with the overall framework's high throughput supporting real-time clinical decision support, large-scale screening, and EHR integration; the modular design further allows independent deployment of graph-based cohort analysis and streaming ECG-based screening.
 
 \input{tables/efficiency}
 
-\rev{\textbf{Integration with EHR systems.} The two branches can be deployed independently. The risk branch needs 15 variables that are routinely available and could be requested through a standard interface such as HL7 FHIR; the ECG branch reads the waveform exported by the cardiograph. Units, lead order, sampling rate and missing values must be validated before inference, and the output should be stored with the model version. \textbf{Privacy.} The patient graph requires feature vectors of training patients at inference time. Unlike a purely parametric model, a deployment therefore carries patient-level data, which must stay inside the institution, be pseudonymized, and be covered by the legal basis for processing (e.g., GDPR). Showing neighbours as an explanation has to respect the same limits. SMOTE samples do not remove this constraint because they are derived from real patients. \textbf{Real-time use.} Latency is not the limiting factor; monitoring for drift, handling of failed inputs, and clinical review of alarms are. The model is a research prototype. Clinical use would require external and prospective validation and regulatory approval.}
+\rev{\textbf{Practical constraints.} The risk branch needs 15 routinely available variables, which could be requested through a standard interface such as HL7 FHIR; the ECG branch reads the waveform exported by the cardiograph. Units, lead order and sampling rate must be validated before inference. The patient graph requires feature vectors of training patients at inference time, so a deployment carries patient-level data that must stay inside the institution and be pseudonymized. A new patient also needs a nearest-neighbor search in the stored cohort, whose cost grows with cohort size. For real-time use, latency is not the limiting factor; drift monitoring, handling of failed inputs, and clinical review of alarms are.}
+
 \subsection{\rev{Limitations}}\label{sec:limits}
-\rev{\textbf{Representativeness.} The Framingham cohort comes from one town in the United States and is predominantly of European ancestry; PTB-XL was recorded in Germany between 1989 and 1996 with devices of one manufacturer. Risk levels, recording hardware and annotation habits differ elsewhere. \textbf{Selection.} The primary ECG experiment leaves out 5,144 recordings with several superclasses and 411 without any. These are often the harder and clinically more complex cases, so the five-class results should not be extrapolated to unselected patients; the multi-label experiment in Section~\ref{sec:multilabel} is the better guide. Metadata, rhythm and form statements were not used. \textbf{No external validation.} All results are internal. Transport to another hospital can fail through shifts in prevalence, in the measurement process, or in the relation between features and outcome, and requires at least local recalibration of thresholds and probabilities. \textbf{Synthetic samples.} SMOTE interpolates between patients and can create feature combinations that no real patient has; SMOTE-NC avoids invalid categories but not the shift in class prior. \textbf{Static data.} The Framingham results give no evidence on longitudinal modelling, since each patient has a single visit. \textbf{Scalability.} A new patient needs a nearest-neighbour search in the stored training cohort. The cost grows with cohort size, and an approximate index would be needed for millions of records. The ECG branch does not depend on the size of the cohort.}
+\rev{The Framingham cohort comes from one town in the United States, and PTB-XL was recorded in Germany between 1989 and 1996 with devices of one manufacturer, so risk levels, hardware and annotation habits may differ elsewhere. All results are internal; shifts in prevalence or in the measurement process require at least local recalibration of thresholds and probabilities. The five-class experiment leaves out 5,144 recordings with several superclasses and 411 without any. These are often the clinically more complex cases, so its results should not be extrapolated to unselected patients, for whom the multi-label experiment is the better guide.}
+

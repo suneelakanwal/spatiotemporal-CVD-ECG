@@ -1,3 +1,9 @@
-\newcommand{\PoolNote}{}
-\newcommand{\StaticAnswer}{A single step gives almost the same AUC (\FrWoneAuc\% vs.\ \FrProposedAuc\%, $p=\FrWoneP$), and logistic regression reaches \FrLrAuc\%. The recurrent encoder is therefore not needed for these data, and we say so. We keep the branch because it is part of the shared design}
-\newcommand{\SmoteAnswer}{SMOTE does not improve discrimination (AUC \FrProposedAuc\% with, \FrNoResAuc\% without) and it damages calibration (Brier score \FrProposedBrier\% vs.\ \FrNoResBrier\%). The gain in recall can be obtained by moving the threshold. We report this openly and recommend no resampling, or recalibration, for clinical use.}
+% hand-written text blocks that are shared by the manuscript and the response letter
+\newcommand{\FrLossNote}{}
+\newcommand{\FrMetricNote}{}
+\newcommand{\FrKNote}{\rev{ ($K=5$)}}
+\newcommand{\FrGridText}{\rev{Resampling (none or SMOTE), the learning rate ($10^{-3}$, $3\times10^{-4}$ or $10^{-4}$), dropout (0.3 or 0.5), and weight decay ($10^{-4}$ or $10^{-2}$) are selected separately in each outer fold by validation AUC.}}
+\newcommand{\FrSecondBlock}{SECONDBLOCK}
+\newcommand{\PoolNote}{, with one light addition: the plain mean over the 12 leads is replaced by a mean with learnable per-lead weights, initialized at the plain mean}
+\newcommand{\StaticAnswer}{A single step gives the same AUC (\FrWoneAuc\% vs.\ \FrProposedAuc\%, $p=\FrWoneP$), and logistic regression reaches \FrLrAuc\%. The repetition is therefore not needed for these data, and we say so. The Bi-LSTM branch does carry the predictive information as a non-linear encoder (the GAT alone reaches \FrGatOnlyAuc\%), and we keep it because it is part of the shared design}
+\newcommand{\SmoteAnswer}{SMOTE does not improve discrimination (AUC \FrSmoteAuc\% with and \FrProposedAuc\% without it, $p=\FrSmoteP$), and it damages calibration (Brier score \FrSmoteBrier\% vs.\ \FrProposedBrier\%). Its gain in recall can be obtained by moving the threshold. Validation data also favoured training without resampling in every fold. The revised model therefore no longer uses SMOTE.}
