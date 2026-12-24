@@ -33,8 +33,13 @@ if stage == "data" and not os.path.exists(NPZ):
     run("prepare_ptbxl.py", DATA, NPZ)
 elif stage == "pilot":
     run("pilot_ptbxl.py", NPZ, f"{WORK}/pilot", os.environ.get("WORKERS", 2), os.environ["EPOCHS"])
-elif stage == "main":           # HP is a JSON string, e.g. {"lr": 0.003, "epochs": 30, "lead_pool": true}
-    json.loads(os.environ["HP"])
-    run("run_ptbxl.py", NPZ, f"{WORK}/ptb", ",".join(f"{c}:{s}" for s in SEEDS for c in CONFIGS), os.environ.get("WORKERS", 2))
+elif stage == "main":           # settings = the pilot run with the best macro-F1 on fold 9; the test fold is not consulted
+    import numpy as np
+    R = {t: np.load(f"{WORK}/pilot/{t}/proposed__s42.npz")["hist"] for t in ("lr3e-3_mean", "lr3e-3_lead", "lr1e-3_lead", "lr1e-3_mean")}
+    for t, h in R.items(): print(f"pilot {t}: best val macro-F1 {h[:, 1].max():.4f} at epoch {h[:, 1].argmax() + 1}/{len(h)}")
+    t = max(R, key=lambda t: R[t][:, 1].max())
+    hp = dict(lr=float(t.split("_")[0][2:]), lead_pool=t.endswith("lead"), epochs=len(R[t])); print("selected", hp, flush=True)
+    json.dump(dict(hp=hp, pilot={k: h.tolist() for k, h in R.items()}), open(f"{WORK}/pilot/selected.json", "w"))
+    run("run_ptbxl.py", NPZ, f"{WORK}/ptb", ",".join(f"{c}:{s}" for s in SEEDS for c in CONFIGS), os.environ.get("WORKERS", 4), HP=json.dumps(hp))
 elif stage == "pack":
     subprocess.run(["tar", "czf", f"{WORK}/ptbxl_results.tgz", "-C", WORK, "ptb", "pilot"], check=True); print(os.path.getsize(f"{WORK}/ptbxl_results.tgz") / 1e6, "MB")
