@@ -1,0 +1,68 @@
+{
+ "Train (1--8)": {
+  "records": 12957,
+  "patients": 11645,
+  "counts": [
+   7243,
+   2043,
+   1903,
+   1353,
+   415
+  ]
+ },
+ "ml Train (1--8)": {
+  "records": 17084,
+  "patients": 14823,
+  "counts": [
+   7596,
+   4379,
+   4186,
+   3907,
+   2119
+  ]
+ },
+ "Validation (9)": {
+  "records": 1637,
+  "patients": 1501,
+  "counts": [
+   914,
+   233,
+   255,
+   171,
+   64
+  ]
+ },
+ "ml Validation (9)": {
+  "records": 2146,
+  "patients": 1917,
+  "counts": [
+   955,
+   540,
+   528,
+   495,
+   268
+  ]
+ },
+ "Test (10)": {
+  "records": 1650,
+  "patients": 1481,
+  "counts": [
+   912,
+   256,
+   242,
+   184,
+   56
+  ]
+ },
+ "ml Test (10)": {
+  "records": 2158,
+  "patients": 1877,
+  "counts": [
+   963,
+   550,
+   521,
+   496,
+   262
+  ]
+ }
+}

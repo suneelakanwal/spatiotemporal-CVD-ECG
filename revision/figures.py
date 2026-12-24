@@ -106,7 +106,7 @@ def fig_fram():
     src, _ = net.last_edges; a = net.last_attention[:, 0].numpy(); s = src.numpy(); me = int(idx[0]); w = G.incoming(idx[:1])[3].numpy()
     c = [D["names"].index(f) for f in ("age", "sysBP", "totChol", "BMI", "glucose")]
     json.dump(dict(patient=int(D["te"][0]), label=int(D["ye"][0]), prob=float(r["pe"][0]), th=r["th"], features=["age", "sysBP", "totChol", "BMI", "glucose"], values=X[me, c].tolist(), self_attention=float(a[s == me][0]),
-         neighbours=[dict(id=int(j), synthetic=bool(j >= D["n_real"]), y=int(D["yt"][j]), alpha=float(a[k]), w=float(w[k]), values=X[j, c].tolist()) for k, j in enumerate(s) if j != me]), open(f"{out}/../patient_graph.json", "w"), indent=1)
+         neighbours=[dict(id=int(j), synthetic=bool(j >= D["n_real"]), y=int(D["yt"][j]), alpha=float(a[k]), w=float(w[k]), values=X[j, c].tolist()) for k, j in enumerate(s) if j != me]), open(f"{out}/../results/patient_graph.json", "w"), indent=1)
 
 
 if __name__ == "__main__":

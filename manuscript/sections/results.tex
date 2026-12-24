@@ -1,0 +1,74 @@
+\section{Results}\label{sec:results}
+\rev{All numbers in this section replace those of the submitted version. When we rebuilt the pipeline to answer the reviewers, we found that the earlier results did not follow the protocol described in the paper: on Framingham, resampling had been applied before the data were split, and on PTB-XL the reported values could not be reproduced with the official labels and folds. The values below come from one documented pipeline and are lower. Section~\ref{sec:why} quantifies the reasons.}
+
+\subsection{Results on Framingham dataset}\label{sec:res-fram}
+\rev{Table~\ref{tab:cv} gives the cross-validation results. The proposed model reaches an AUC-ROC of \FrProposedAuc{}\,$\pm$\,\FrProposedAucSd{}\%, a balanced accuracy of \FrProposedBacc{}\%, and an accuracy of \FrProposedAcc{}\%. Table~\ref{tab:main} breaks the predictions down by class, together with the raw counts: at the threshold chosen on validation data, \FramPoolRec{}\% of the patients who developed CHD are flagged, and \FramPoolPrec{}\% of the flagged patients develop CHD. The negative predictive value is \FramPoolNPV{}\%. This is the profile of a first-stage risk filter, not of a diagnostic test. Accuracy alone is misleading here, because predicting ``No CHD'' for everyone gives 84.8\%.}
+
+\input{tables/main}
+\input{tables/cv}
+
+\rev{Table~\ref{tab:baselines} compares the model with baselines on identical folds. Its AUC is higher than that of random forest (\FrRfAuc{}\%), gradient boosting (\FrGbAuc{}\%), and the multilayer perceptron (\FrMlpAuc{}\%), but it does not exceed logistic regression (\FrLrAuc{}\%, difference \FrLrD{} points, $p=\FrLrP$). With 15 static variables and 644 events, the relation between risk factors and CHD is close to additive on the logit scale, and there is little for a deeper model to add. We therefore make no claim of superiority on this dataset.}
+
+\input{tables/baselines}
+
+\rev{The t-SNE projection of the fused features (Fig.~\ref{fig:tsne}a) shows no separate clusters: patients with CHD concentrate towards one side of a continuum. This agrees with the moderate AUC and with a risk that rises gradually with age and blood pressure.}
+
+\begin{figure*}[t]\centering
+\begin{minipage}{0.48\linewidth}\centering\includegraphics[width=\linewidth]{figures/tsne_framingham}\\(a) Framingham dataset.\end{minipage}\hfill
+\begin{minipage}{0.48\linewidth}\centering\includegraphics[width=\linewidth]{figures/tsne_ptbxl}\\(b) PTB-XL dataset.\end{minipage}
+\caption{t-SNE visualization of fused feature representations learned by the proposed model \rev{on unseen test data}: (a) Framingham points colored by CHD label, and (b) PTB-XL points colored by \rev{superclass}.}\label{fig:tsne}
+\end{figure*}
+
+\subsubsection{\rev{Is a recurrent encoder needed for static data?}}\label{sec:static}
+\rev{Table~\ref{tab:sens} varies the number of identical copies. The AUC is \FrWoneAuc{}\% for a single step and \FrProposedAuc{}\% for $W=5$ ($p=\FrWoneP$); more copies do not help further. Repetition gives the recurrent unit additional iterations on the same input, which may ease optimization slightly, but the effect is smaller than the variation between folds. Removing the graph branch leaves the AUC unchanged (Bi-LSTM only, \FrLstmOnlyAuc{}\%), and removing the Bi-LSTM lowers it to \FrGatOnlyAuc{}\% ($p=\FrGatOnlyP$). The recurrent encoder is thus a workable but not a necessary choice for static records, and these results must not be read as evidence that the model captures disease progression. The number of neighbours and the activation function have no measurable influence either; the statement in the submitted version that ReLU outperforms the alternatives is withdrawn.}
+
+\input{tables/sensitivity}
+
+\subsubsection{\rev{Resampling and synthetic-data artifacts}}\label{sec:smote}
+\rev{Table~\ref{tab:smote} compares the resampling strategies. Resampling does not improve discrimination: the AUC is \FrNoResAuc{}\% without it and \FrProposedAuc{}\% with SMOTE ($p=\FrNoResP$). Its apparent benefit on recall at the default threshold of 0.5 can be obtained without synthetic data by moving the threshold, as the rows based on the validated threshold show. The cost is calibration. The Brier score rises from \FrNoResBrier{}\% to \FrProposedBrier{}\%, and Fig.~\ref{fig:calib} shows that the predicted risks are far too high, because the model has learned a prevalence of 50\% instead of 15\%. Without resampling the risks are closer to the observed frequencies but still too high, since the focal term also up-weights the positive class. The same effect has been described for logistic regression \cite{goorbergh}. SMOTE-NC, which keeps categorical variables valid, does not solve this and gives a slightly lower AUC (\FrNcAuc{}\%). We keep SMOTE as part of the submitted design, but for clinical use we recommend training without resampling, or recalibrating the output.}
+
+\input{tables/smote}
+
+\begin{figure}[t]\centering
+\includegraphics[width=\linewidth]{figures/calibration_framingham}
+\caption{\rev{Reliability of the predicted Framingham risks (deciles of the out-of-fold predictions). All three models overestimate the absolute risk; the two trained on SMOTE-balanced data do so most.}}\label{fig:calib}
+\end{figure}
+
+\subsection{Results on PTB-XL dataset}\label{sec:res-ptb}
+\rev{On the 1,650 single-label recordings of fold 10, the proposed model reaches a five-class accuracy of \PtProposedAcc{}\% (95\% CI \PtProposedAccCi), a macro F1 of \PtProposedMf{}\% (\PtProposedMfCi), a balanced accuracy of \PtProposedBacc{}\%, and a macro AUC of \PtProposedAuc{}\%. Table~\ref{tab:perclass} and Fig.~\ref{fig:cm}a show the result per class. \PerClassText}
+
+\input{tables/perclass}
+
+\begin{figure*}[t]\centering
+\begin{minipage}{0.48\linewidth}\centering\includegraphics[width=\linewidth]{figures/confusion_matrix_cvd}\\(a) Five classes.\end{minipage}\hfill
+\begin{minipage}{0.48\linewidth}\centering\includegraphics[width=\linewidth]{figures/confusion_matrix_triage}\\(b) Triage view.\end{minipage}
+\caption{Confusion matrices for PTB-XL \rev{on fold 10: (a) five-class classification and (b) the triage view derived from the same predictions. Cells show row fractions and, in parentheses, numbers of recordings (one model, seed 42).}}\label{fig:cm}
+\end{figure*}
+
+\subsubsection{\rev{Triage view versus five-class output}}\label{sec:triage}
+\TriageText
+
+\input{tables/triage}
+
+\subsubsection{\rev{Multi-label experiment and effect of the exclusions}}\label{sec:multilabel}
+\MultiText
+
+\subsection{Ablation study results}\label{sec:ablation}
+\AblationText
+
+\input{tables/ablation}
+
+\subsection{Interpretability considerations}\label{sec:interp}
+\InterpText
+
+\input{tables/explain}
+
+\begin{figure}[t]\centering
+\includegraphics[width=\linewidth]{figures/shap_fused_ptbxl}
+\caption{SHAP summary plot for the PTB-XL \rev{lead descriptors}. Features are ranked by mean absolute SHAP value. Each dot represents \rev{one test recording}. Color indicates feature magnitude (red = high, blue = low), and the SHAP value reflects the directional contribution \rev{to the probability of Non-NORM}.}\label{fig:shap}
+\end{figure}
+
+\begin{figure}[t]\centering
+\includegraphics[width=\linewidth]{figures/fig_temporal_attention_ptbxl}
+\caption{Temporal attention over a PTB-XL segment \rev{(lead II, a correctly classified MI recording with median confidence)}, showing the normalized ECG trace (blue, left axis) and the attention weights (\rev{orange}, right axis; \rev{1 corresponds to uniform attention}).}\label{fig:att}
+\end{figure}

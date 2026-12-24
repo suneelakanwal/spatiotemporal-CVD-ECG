@@ -9,8 +9,9 @@ os.makedirs(f"{M}/tables", exist_ok=True)
 
 
 def tab(name, caption, label, cols, head, rows, wide=False, note="", size=r"\small"):
+    if not wide: size = r"\footnotesize\setlength{\tabcolsep}{4pt}"
     env = "table*" if wide else "table"
-    body = "\n".join(r if r.startswith("\\") else r + r"\\" for r in rows)
+    body = "\n".join(r if r == r"\midrule" or r.endswith(r"\\") else r + r"\\" for r in rows)
     open(f"{M}/tables/{name}.tex", "w").write(
         f"\\begin{{{env}}}[t]\\centering{size}\n\\caption{{{caption}}}\\label{{{label}}}\n\\begin{{tabular}}{{@{{}}{cols}@{{}}}}\\toprule\n{head}\\\\\\midrule\n{body}\n\\bottomrule\\end{{tabular}}"
         + (f"\n\\par\\smallskip\\begin{{minipage}}{{\\linewidth}}\\footnotesize {note}\\end{{minipage}}" if note else "") + f"\n\\end{{{env}}}\n")

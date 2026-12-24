@@ -1,0 +1,165 @@
+\section{Methodology}\label{sec:method}
+\subsection{Dataset overview}\label{sec:data}
+\rev{Two public datasets are used. They contain different patients and address different tasks; they are never combined.} The Framingham Heart Study dataset contains 4,240 records with 15 clinical attributes (demographics, behaviour, medical history, and vital signs) and the binary target \texttt{TenYearCHD}, \rev{the 10-year risk of coronary heart disease; 644 records (15.2\%) are positive and 3,596 are negative.}
+
+PTB-XL \cite{r26} contains clinical 12-lead ECGs of 10~s duration. \rev{We use version 1.0.3 (21,799 recordings from 18,869 patients) at 100~Hz. The submitted manuscript quoted the figures of version 1.0.1 (21,837 recordings, 18,885 patients); the later release contains 38 fewer recordings.} Diagnostic SCP-ECG statements are aggregated into the five superclasses NORM, MI, STTC, CD, and HYP \rev{with the official mapping file. A recording can carry more than one superclass: 411 recordings have none, 16,244 have exactly one, and 5,144 (23.6\%) have two or more.}
+
+\rev{\textbf{Cohorts and label handling.} The primary experiment is a five-class problem with a softmax output, which requires mutually exclusive labels. We therefore include the 16,244 recordings with exactly one superclass and apply no priority rule between classes. This excludes patients with several concurrent findings and may bias the cohort towards clearer cases. To measure this effect, we repeat the experiment as a multi-label problem on all 21,388 recordings with at least one superclass (Section~\ref{sec:multilabel}). Table~\ref{tab:classdist} gives the class distribution per partition.}
+
+\input{tables/classdist}
+
+\subsection{Data pre-processing}\label{sec:prep}
+The Framingham dataset is cross-sectional, with a single record per participant rather than repeated longitudinal visits. Missing values, predominantly in the glucose and education \rev{variables}, are resolved via iterative multivariate imputation, followed by Robust Scaling \cite{r27} to mitigate distortion from outliers and skewed distributions. \rev{Imputed values are clipped to the range observed in the training part, and categorical variables are rounded to valid codes.} Only 15.2\% of participants present a positive label, indicating severe class imbalance. SMOTE \cite{r28} is employed to rebalance the training \rev{part of each cross-validation fold; validation and test parts retain} their native class distributions. \rev{The order of operations is fixed: split, fit the imputer, fit the scaler, apply SMOTE, build the graph, train. The imputer, the scaler and SMOTE are fitted on the training part only and then applied to the other parts (Section~\ref{sec:protocol}).}
+
+To align with the temporal encoding branch, each patient's imputed and scaled feature vector $\mathbf{x}_i\in\mathbb{R}^F$ is \rev{repeated $W$ times}:
+\begin{equation}\label{eq:rep}
+\mathbf{X}_i=[\mathbf{x}_i^{(1)},\mathbf{x}_i^{(2)},\dots,\mathbf{x}_i^{(W)}],\quad W=5 .
+\end{equation}
+\rev{Every step is an identical copy, so Eq.~(\ref{eq:rep}) adds no information and has no clinical time axis. On this modality the Bi-LSTM is not a temporal model; it is a non-linear encoder of a static vector whose recurrent state is refined over $W$ iterations. We keep it so that both instances share the same layers, and we test whether it is justified by comparing $W\in\{1,3,5,10\}$ and by removing the branch (Section~\ref{sec:static}).}
+
+PTB-XL is processed identically across all twelve leads. A fourth-order zero-phase Butterworth band-pass filter (0.5--40~Hz) suppresses baseline wander and high-frequency interference. Filtered waveforms are segmented into overlapping 2-second windows (200 samples at 100~Hz) with a 1-second stride, \rev{giving nine windows per recording}, followed by channel-wise z-score standardization \cite{r29}. Zero-mean Gaussian noise ($\sigma=0.01$~mV) is added to training segments for augmentation, \rev{before standardization}. \rev{The amplitude criterion was reconsidered. No window exceeds a standard deviation of 5.0~mV and none has all leads below 0.05~mV, but 38.6\% of the windows contain at least one lead below 0.05~mV. Such low-amplitude leads are a normal consequence of the electrical axis, so discarding these windows would remove valid recordings and bias the cohort. We therefore retain all windows.}
+
+\subsection{Model architecture}\label{sec:arch}
+Let the input for an individual patient instance be
+\begin{equation}\mathbf{X}\in\mathbb{R}^{T\times F},\end{equation}
+where $T$ is the window depth (time-steps for ECG waveforms, \rev{repeated copies} for \rev{clinical} records) and $F$ is the \rev{number of input features or leads}. The predictive system is
+\begin{equation}f_\theta:\mathbb{R}^{T\times F}\rightarrow[0,1]^C,\end{equation}
+where $C=1$ for the binary Framingham risk and $C=5$ for the PTB-XL superclasses.
+
+The architecture executes a decoupled parallel encoding process. Spatial dependencies are mapped by projecting each modality into a task-specific graph $G=(V,E)$: for Framingham, vertices represent individual patients with edges \rev{given by} patient similarity; for PTB-XL, vertices represent the 12 leads \rev{of one recording}. A multi-head Graph Attention Network (GAT) operates over $G$ \rev{and learns} attention coefficients $\alpha_{ij}$. Concurrently, a Bidirectional Long Short-Term Memory (Bi-LSTM) network with temporal attention processes the input \rev{sequence}. The resulting spatial vector $\mathbf{z}\in\mathbb{R}^{16}$ and temporal vector $\mathbf{c}\in\mathbb{R}^{H}$ are integrated via a learnable scalar-weighted fusion layer and passed to a dense output layer. The execution is detailed in Algorithm~\ref{alg:main} and shown in Fig.~\ref{fig:arch}. \rev{The framework is thus a shared design with two separately configured and separately trained instances (Table~\ref{tab:hyper}); we make no claim of transfer between the modalities.}
+
+\begin{figure}[t]\centering
+\includegraphics[width=\linewidth]{figures/architecture}
+\caption{Architectural overview of the framework: (A) data ingestion and tensor transformation; (B) spatial encoding using two GAT layers over the \rev{patient or lead graph}; (C) temporal encoding using a \rev{three-layer} Bi-LSTM \rev{with temporal attention, and learnable scalar fusion} ($\gamma,\delta$); and (D) \rev{task-specific output layer}.}\label{fig:arch}
+\end{figure}
+
+\begin{algorithm}[t]
+\caption{Modality-aware GAT--Bi-LSTM framework with learnable feature fusion}\label{alg:main}
+\small
+\begin{algorithmic}[1]
+\Require Input $\mathbf{X}\in\mathbb{R}^{T\times F}$, graph $G$, modality $m\in\{\mathrm{EHR},\mathrm{ECG}\}$
+\Ensure Prediction $\hat{\mathbf{y}}$
+\State \textbf{Module I: spatial graph attention}
+\For{each GAT layer $l=1,2$}
+\For{each attention head $k=1\dots K_l$}
+\State $e_{ij}^{(k)}\gets \mathrm{LeakyReLU}\big(\mathbf{a}_k^{T}[\mathbf{W}^{(k)}\mathbf{h}_i\,\|\,\mathbf{W}^{(k)}\mathbf{h}_j]\big)$ \rev{$+\log w_{ij}$ (EHR)}
+\State $\alpha_{ij}^{(k)}\gets \exp(e_{ij}^{(k)})/\sum_{j'\in\mathcal{N}(i)}\exp(e_{ij'}^{(k)})$
+\State $\mathbf{h}_i'^{(k)}\gets\sigma\big(\sum_j\alpha_{ij}^{(k)}\mathbf{W}^{(k)}\mathbf{h}_j\big)$
+\EndFor
+\State $\mathbf{h}_i\gets\big\|_{k}\mathbf{h}_i'^{(k)}$
+\EndFor
+\State $\mathbf{z}\gets$ embedding of target patient (EHR) or \rev{pooled} lead embeddings (ECG)
+\State \textbf{Module II: sequence encoding}
+\State $\mathbf{H}\gets\mathrm{BiLSTM}_{3}(\mathbf{X})$ \Comment{\rev{shared by all leads for ECG}}
+\State $\mathbf{c}\gets\mathrm{TemporalAttention}(\mathbf{H})$
+\State \textbf{Module III: learnable scalar-weighted fusion}
+\State $\mathbf{F}\gets\mathrm{FC}[\gamma\cdot\mathbf{z}\,\|\,\delta\cdot\mathbf{c}]$ \Comment{$\gamma,\delta\in\mathbb{R}$ learnable}
+\If{$m=\mathrm{ECG}$} $\hat{\mathbf{y}}\gets\mathrm{Softmax}(\mathbf{W}_{out}\mathbf{F}+\mathbf{b}_{out})$ \Comment{$C=5$}
+\Else\ $\hat{y}\gets\mathrm{Sigmoid}(\mathbf{W}_{out}\mathbf{F}+b_{out})$ \Comment{$C=1$}
+\EndIf
+\State \Return $\hat{\mathbf{y}}$
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Problem formulation}\label{sec:problem}
+For the cross-sectional Framingham cohort, the input for patient $i\in\{1,\dots,N\}$ is a static feature vector $\mathbf{x}_i\in\mathbb{R}^F$, mapped into the tensor $\mathbf{X}_i\in\mathbb{R}^{W\times F}$ of Eq.~(\ref{eq:rep}) with a binary target $y_i$:
+\begin{equation}\hat{y}_i=f_\theta(\mathbf{X}_i),\quad \hat{y}_i\in[0,1].\end{equation}
+For PTB-XL, a recording is a matrix $\mathbf{M}\in\mathbb{R}^{C_\ell\times T_{\max}}$ ($C_\ell=12$ leads, $T_{\max}=1{,}000$ steps), decomposed into overlapping window tensors
+\begin{equation}\label{eq:win}\mathbf{X}_t=[\mathbf{x}_t,\mathbf{x}_{t+1},\dots,\mathbf{x}_{t+W-1}]\in\mathbb{R}^{W\times F},\end{equation}
+where $W=200$ and $F=12$. \rev{The label belongs to the recording, not to the window. A recording is classified from the mean of its nine window probabilities,}
+\begin{equation}\label{eq:rec}\hat{\mathbf{y}}=\tfrac{1}{9}\textstyle\sum_{t}f_\theta(\mathbf{X}_t),\quad \hat{\mathbf{y}}\in[0,1]^{C},\end{equation}
+\rev{so that the recording is the unit of evaluation throughout.} The output is also distilled into a binary NORM vs.\ Non-NORM triage view \rev{with score $1-\hat{y}^{(\mathrm{NORM})}$}.
+
+\rev{The manuscript text of the submitted version listed plain cross-entropy losses while its hyperparameter table listed a focal hybrid. The hybrid is what is used here for both tasks.} For binary risk estimation,
+\begin{equation}\label{eq:lrisk}
+\mathcal{L}_{risk}=-\frac{1}{|\mathcal{D}|}\sum_{\mathcal{D}}\tfrac12\big[1+\alpha_y(1-p_y)^2\big]\log p_y ,
+\end{equation}
+\rev{where $p_y$ is the predicted probability of the true label, $\alpha_1=0.75$ and $\alpha_0=0.25$: the first term is the binary cross-entropy and the second the focal term.} For the multi-class task,
+\begin{equation}\label{eq:lecg}
+\mathcal{L}_{ecg}=-\frac{1}{\sum_{\mathcal{D}} w_{y}}\sum_{\mathcal{D}}\tfrac12 w_y\big[1+(1-p_y)^2\big]\log p_y ,
+\end{equation}
+\rev{with class weights $w_c\propto n_c^{-1/2}$ computed from the training folds.}
+
+\subsubsection{Graph learning for spatial dependencies}\label{sec:graph}
+The architecture constructs two task-specific graph topologies. For Framingham, the graph is $G_{risk}=(V_{risk},E_{risk})$, where each node represents a patient initialized by the clinical feature vector $\mathbf{x}_i\in\mathbb{R}^F$. Edges follow a K-Nearest Neighbors topology \rev{under the} Euclidean distance
+\begin{equation}d(\mathbf{x}_i,\mathbf{x}_j)=\|\mathbf{x}_i-\mathbf{x}_j\|_2 .\end{equation}
+Each patient connects to its top $K=5$ nearest neighbours, distances are converted to similarity weights \rev{$w_{ij}=\exp(-d^2/2\sigma^2)$, where $\sigma$ is the median neighbour distance in the training part}, and the adjacency matrix is symmetrized. \rev{Every node also has a self-loop. The weights enter the attention energies as a log-prior (Algorithm~\ref{alg:main}), so that the coefficients normalize $w_{ij}\exp(\cdot)$ over the neighbourhood.}
+
+\rev{\textbf{No leakage through the graph.} A population graph can leak information if test patients take part in message passing during training. We exclude this by construction. In each fold, the graph is built from the training patients (including SMOTE samples) only. A validation or test patient is then attached with \emph{directed} edges from its $K$ nearest training patients. Such a patient receives messages but never sends any, so that no held-out patient influences the training, the scaler, the kernel width $\sigma$, or the prediction for another held-out patient. Labels are never used as node features.}
+
+\rev{\textbf{Example.} \GraphExample{} Table~\ref{tab:neighbours} lists the values. In clinical terms, the GAT branch summarizes ``patients like this one'', and the coefficients state how strongly each similar patient contributes.}
+
+\input{tables/neighbours}
+
+For PTB-XL, inter-lead relations are captured via a fully connected lead graph $G_{ecg}=(V_{ecg},E_{ecg})$ per 2-second segment with $|V_{ecg}|=12$. For each lead $\ell$, the temporal mean and standard deviation form the node descriptor
+\begin{equation}\label{eq:desc}\mathbf{h}_\ell=[\mu_\ell,\sigma_\ell]^T\in\mathbb{R}^2,\end{equation}
+yielding $\mathbf{H}^{(0)}\in\mathbb{R}^{12\times2}$. \rev{The descriptors are computed on the band-passed signal in mV \emph{before} the z-score; computed afterwards, they would be 0 and 1 for every lead and carry no information. The standard deviation is log-transformed and both are standardized with training statistics. They restore the amplitude information that the z-score removes from the waveform branch. For example, high voltages in V5 and V6 relative to the limb leads are a sign of hypertrophy, and the attention between these nodes can represent this relation.} The \rev{fully connected topology lets the attention weigh all lead pairs} without structural constraints; \rev{since this graph is confined to one recording, it cannot leak information between patients.}
+
+A consistent two-layer GAT maps input states to spatial context:
+\begin{equation}\mathbf{Z}^{(l+1)}=\mathrm{GATConv}(\mathbf{Z}^{(l)},E),\end{equation}
+where $E$ is the edge index of the respective graph. The first layer uses \rev{four heads of size 64 with concatenated outputs}; the second employs a single head, compressing features into a 16-dimensional embedding. For Framingham, the model takes the embedding of the target patient, $\mathbf{z}_i=\mathbf{Z}^{(2)}_{[i,:]}\in\mathbb{R}^{16}$; for PTB-XL, \rev{pooling over the 12 leads} yields
+\begin{equation}\label{eq:pool}
+\mathbf{z}_t=\tfrac{1}{12}\textstyle\sum_{\ell}\mathbf{g}_\ell\odot\mathbf{Z}^{(2)}_{[\ell,:]}\in\mathbb{R}^{16}.
+\end{equation}
+\PoolingText
+
+\subsubsection{Temporal dependencies via Bi-LSTM}\label{sec:lstm}
+To capture sequential dynamics, the architecture implements three stacked Bi-LSTM layers with hidden size $H=64$ \rev{per direction} for Framingham and $H=32$ for PTB-XL. The output of the final layer is
+\begin{equation}\mathbf{H}_{lstm}=[\mathbf{h}_1,\mathbf{h}_2,\dots,\mathbf{h}_W]^T\in\mathbb{R}^{W\times 2H},\end{equation}
+where each row concatenates the forward and backward hidden states. Layer Normalization \cite{r31} stabilizes gradient propagation. For each $\mathbf{h}_i$, an alignment score is computed:
+\begin{equation}e_i=\mathbf{v}^T\tanh(\mathbf{W}_h\mathbf{h}_i+\mathbf{b}_h),\end{equation}
+with $\mathbf{W}_h\in\mathbb{R}^{2H\times2H}$ and $\mathbf{b}_h,\mathbf{v}\in\mathbb{R}^{2H}$ learnable, normalized via Softmax:
+\begin{equation}\label{eq:att}\alpha_i=\frac{\exp(e_i)}{\sum_{j=1}^{W}\exp(e_j)} .\end{equation}
+The temporal context vector is the weighted combination
+\begin{equation}\mathbf{c}^*=\sum_{i=1}^{W}\alpha_i\mathbf{h}_i ,\end{equation}
+projected back to the hidden dimension:
+\begin{equation}\mathbf{c}=\mathbf{W}_p\mathbf{c}^*+\mathbf{b}_p\in\mathbb{R}^H .\end{equation}
+\rev{For PTB-XL, the same encoder is applied to each of the 12 leads and the lead vectors are pooled as in Eq.~(\ref{eq:pool}).}
+
+\subsubsection{Feature fusion}\label{sec:fusion}
+The representations are scaled by learnable scalars $\gamma$ and $\delta$, \rev{both initialized at 1}, and concatenated:
+\begin{equation}\label{eq:fuse}\mathbf{F}_{concat}=[\gamma\cdot\mathbf{z}\,\|\,\delta\cdot\mathbf{c}]^T\in\mathbb{R}^{16+H},\end{equation}
+yielding $\mathbf{F}_{concat}\in\mathbb{R}^{80}$ (Framingham) or $\mathbb{R}^{48}$ (PTB-XL). An expansion layer ($d_{exp}=128$) and a compression layer give the fused embedding:
+\begin{equation}\label{eq:final}\mathbf{F}_{final}=\mathrm{ReLU}\big(\mathbf{W}_2\,\mathrm{ReLU}(\mathbf{W}_1\mathbf{F}_{concat}+\mathbf{b}_1)+\mathbf{b}_2\big)\in\mathbb{R}^{64}.\end{equation}
+\rev{\textbf{What the scalars can and cannot do.} Because $\mathbf{W}_1$ is a free matrix, any effect of $\gamma$ and $\delta$ can be absorbed into its columns: the model with scalars and the model with $\gamma=\delta=1$ represent exactly the same functions. The scalars only change the optimization path and offer two readable numbers. Whether this helps is an empirical question, which we test directly (Section~\ref{sec:ablation}).}
+
+\subsubsection{Classification layer}
+The fused vector is mapped to the task-specific output. \emph{Framingham:}
+\begin{equation}\hat{y}=\mathrm{Sigmoid}(\mathbf{w}_o^T\mathbf{F}_{final}+b_o)\in[0,1],\end{equation}
+the estimated 10-year risk \rev{score}. \emph{PTB-XL:}
+\begin{equation}\hat{\mathbf{y}}=\mathrm{Softmax}(\mathbf{W}_d\mathbf{F}_{final}+\mathbf{b}_d)\in[0,1]^C,\end{equation}
+where $C=5$ corresponds to the diagnostic superclasses. \rev{In the multi-label experiment, the softmax is replaced by five sigmoids and the loss by the binary cross-entropy.}
+
+\subsubsection{Model evaluation}\label{sec:protocol}
+\rev{\textbf{Framingham} is evaluated with stratified 5-fold cross-validation at the patient level. Within each fold, 15\% of the training portion is set aside as a validation part. It is used for hyperparameter selection, early stopping, and the choice of the decision threshold (Youden index); the test part is used once, for the final prediction. All Framingham results in this paper come from this single protocol; there is no separate held-out split. \textbf{PTB-XL} follows the protocol of the dataset authors \cite{r26}: folds 1--8 for training, fold 9 for validation, and fold 10 for testing. The folds respect patient assignments, and we verified that no patient appears in more than one of them.}
+
+We report Accuracy, Precision, Recall, AUC-ROC, and F1-Score. \rev{Because both datasets are imbalanced, we add balanced accuracy, macro-averaged F1, and, for Framingham, average precision and the Brier score. Unless a class is named, ``macro'' denotes the unweighted mean over classes.}
+
+\rev{\textbf{Statistics.} Neural models are trained with several seeds, and results are averaged over seeds before folds are compared. Framingham differences are tested with the corrected resampled paired $t$-test, which accounts for overlapping training sets \cite{nadeau}. PTB-XL confidence intervals and paired differences use a bootstrap that resamples patients, with all their recordings, 2,000 times. $p$-values are Holm-adjusted within each table. Intervals are 95\%.}
+
+\subsubsection{Model interpretability}\label{sec:interp-method}
+Attention coefficients alone can fail to reliably reflect feature attribution \rev{\cite{jain}}. We therefore integrate SHapley Additive exPlanations (SHAP) \cite{r30}. \rev{For the 24 lead descriptors of Eq.~(\ref{eq:desc}), we compute SHAP values with the expected-gradients estimator, which averages integrated gradients over a background of 256 training recordings and, unlike DeepSHAP, needs no layer-specific rules for the attention operators.} Global importance aggregates absolute values over \rev{the $N$ test recordings}:
+\begin{equation}\Phi_f=\frac1N\sum_{i=1}^{N}|\phi_f^{(i)}| .\end{equation}
+\rev{Explanations are only useful if they are faithful and stable. We check (i)~a deletion test, i.e., replacing the top-ranked descriptors must change the output more than replacing random or bottom-ranked ones; (ii)~an occlusion test, i.e., removing the 10\% most attended time steps must change the output more than removing random ones; and (iii)~the rank correlation of SHAP values and attention weights between models trained with different seeds.}
+
+\section{Experimental settings}\label{sec:setup}
+Two separate experiments are conducted on the datasets of Section~\ref{sec:data}.
+
+\subsection{Evaluation on EHR-based (Framingham) dataset}
+We construct the patient-similarity K-NN graph ($k=5$) described in Section~\ref{sec:graph} and process it through the two-layer GAT (4-head/64-dim first layer, single-head/16-dim second layer). Following the GAT layers, the model extracts the \rev{embedding of the target patient}. Because the cohort is cross-sectional, each patient's feature vector is replicated across $W=5$ steps into an $\mathbb{R}^{5\times15}$ tensor, \rev{which} encodes no temporal information. Spatial and temporal features are fused using the learnable scalar-weighted module, yielding a 64-dimensional vector that is passed to a sigmoid-activated layer.
+
+Training uses AdamW with weight decay $1\times10^{-4}$, a batch size of 32, and at most 20 epochs. \rev{The learning rate ($1\times10^{-3}$ or $3\times10^{-4}$) and dropout (0.3 or 0.5) are selected separately in each outer fold by validation AUC. Training stops when the validation AUC has not improved for six epochs, and the best epoch is restored. As references, we train logistic regression, random forest, gradient boosting, and a multilayer perceptron on the same pre-processed folds.}
+
+\subsection{Evaluation on ECG-based dataset}
+Each sample forms a complete graph with 12 nodes (leads) and the node features of Eq.~(\ref{eq:desc}); the two-layer GAT has the same configuration as above. For temporal encoding, a shared three-layer Bi-LSTM (hidden size 32 per direction) is applied to each of the 12 lead signals, and the per-lead embeddings are pooled into a 32-dimensional context vector. Spatial and temporal encodings are fused via the same mechanism. \rev{In every epoch, one random window is drawn per training recording, so that recordings contribute equally. The model with the best macro-F1 on fold 9 over the \PtbEpochs{} epochs is kept. The learning rate (\PtbPilotText) and the pooling variant were selected on fold 9 as well. All components, including the GAT and the Bi-LSTM, are trained end to end. As a reference, a plain residual 1-D CNN and a logistic regression on the lead descriptors are trained under the same protocol.} Table~\ref{tab:hyper} lists the settings.
+
+\input{tables/hyper}
+
+\subsection{Ablation study}
+\subsubsection{Various architectures}
+We designed multiple architectural variants by removing or modifying the graph attention layers, temporal encoders, and the fusion module. \emph{Configuration~1} implements a minimal architecture (1 GAT layer, 1 Bi-LSTM layer), with the fusion module replaced by simple concatenation followed by \rev{one} FC layer. \emph{Configuration~2} increases graph depth to 2 GAT layers. \emph{Configuration~3} further deepens temporal modeling (2 GAT, 3 Bi-LSTM layers), still with simple fusion. \emph{Configuration~4} replaces the FC output with an expanded linear mapping over the unweighted concatenated features. The proposed model combines 2 GAT and 3 Bi-LSTM layers with the scalar-weighted fusion and dual-stage FC layers.
+
+\rev{Configurations 1--4 change the FC layers together with the scalars and cannot attribute an effect to the scalars alone. We therefore add: \emph{fixed scalars}, identical to the proposed model with $\gamma=\delta=1$; \emph{no temporal attention}, in which hidden states are averaged; \emph{GAT only}; and \emph{Bi-LSTM only}. All variants use the same splits, training settings, and at least three seeds.}
+
+\subsubsection{Activation functions and input settings}
+\rev{On Framingham, we replace} ReLU by LeakyReLU, PReLU, GELU, and Swish, \rev{and vary the number of repetitions $W$, the number of neighbours $k$, and the resampling method.}

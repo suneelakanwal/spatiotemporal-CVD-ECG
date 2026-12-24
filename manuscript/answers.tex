@@ -1,0 +1,3 @@
+\newcommand{\PoolNote}{}
+\newcommand{\StaticAnswer}{A single step gives almost the same AUC (\FrWoneAuc\% vs.\ \FrProposedAuc\%, $p=\FrWoneP$), and logistic regression reaches \FrLrAuc\%. The recurrent encoder is therefore not needed for these data, and we say so. We keep the branch because it is part of the shared design}
+\newcommand{\SmoteAnswer}{SMOTE does not improve discrimination (AUC \FrProposedAuc\% with, \FrNoResAuc\% without) and it damages calibration (Brier score \FrProposedBrier\% vs.\ \FrNoResBrier\%). The gain in recall can be obtained by moving the threshold. We report this openly and recommend no resampling, or recalibration, for clinical use.}
