@@ -3,7 +3,7 @@ import hashlib
 
 import numpy as np
 import pandas as pd
-from imblearn.over_sampling import SMOTENC
+from imblearn.over_sampling import SMOTE, SMOTENC
 from sklearn.experimental import enable_iterative_imputer  # noqa: F401
 from sklearn.impute import IterativeImputer
 from sklearn.model_selection import StratifiedKFold
@@ -132,6 +132,11 @@ class Preprocessor:
         cont = ((F[c] - self.q05_) / (self.q95_ - self.q05_).replace(0, 1)).clip(0, 1)
         span = (self.high_[o] - self.low_[o]).replace(0, 1)
         return np.hstack([cont, ((F[o] - self.low_[o]) / span).clip(0, 1), F[b]]) / len(self.cols), "manhattan"
+
+
+def plain_smote_training_rows(Z, y, seed):
+    """SMOTE as published: every column is interpolated, so a synthetic patient can have a fractional sex or education."""
+    return SMOTE(random_state=seed).fit_resample(Z, y)
 
 
 def smote_training_rows(Z, y, ds, seed):

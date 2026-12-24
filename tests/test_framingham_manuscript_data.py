@@ -38,8 +38,10 @@ def test_unknown_outcomes_are_neither_event_nor_non_event(labelled):
 def test_manuscript_config_uses_the_exclusion():
     c = yaml.safe_load(open(ROOT / "configs/framingham_manuscript.yaml"))
     assert c["dataset"]["unknown_outcome"] == "exclude" and c["dataset"]["target"] == "CHD10_corrected"
-    assert c["training"] == {"optimiser": "adamw", "lr": .001, "weight_decay": .0001, "batch": 32, "max_epochs": 20, "loss": "focal_bce"}
-    assert (c["preprocessing"], c["graph"]["k"], c["network"]) == ({"imputation": "iterative", "scaling": "robust", "oversampling": "smote"}, 5, {"repeats": 5, "dropout": .3})
+    assert c["manuscript"] == {"k": 5, "lr": .001, "batch": 32, "max_epochs": 20, "patience": 10, "loss": "focal_bce"}
+    p = c["models"]["proposed"]
+    assert (p["imputation"], p["scaling"], p["imbalance"], p["grid"]) == ("iterative", "robust", "smote", {"dropout": [.3], "weight_decay": [.0001]})
+    assert "options" not in p and c["models"]["proposed_tuned"]["grid"] == c["models"]["mlp"]["grid"]
 
 
 def test_censoring_weights_by_hand():

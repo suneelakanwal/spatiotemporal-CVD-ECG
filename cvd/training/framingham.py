@@ -29,6 +29,7 @@ from cvd import protocol
 from cvd.data import framingham as data
 from cvd.graphs.knn import build_neighbours
 from cvd.models.framingham import RiskNet
+from cvd.training.manuscript import ManuscriptModel
 
 GRAPH_MODEL = "gat"
 
@@ -48,7 +49,7 @@ def run_hash(cfg, name):
     """Covers every setting that can change this model's selection or predictions."""
     e = cfg["evaluation"]
     return protocol.sha({"dataset": cfg["dataset"], "network": cfg["network"], "model": cfg["models"][name],
-                         "graph_model": cfg["models"].get(GRAPH_MODEL), "robustness": cfg["robustness"],
+                         "graph_model": cfg["models"].get(GRAPH_MODEL), "manuscript": cfg.get("manuscript"), "robustness": cfg["robustness"],
                          **{k: e[k] for k in ("outer_folds", "inner_folds", "target_sensitivity", "target_specificity")}})
 
 
@@ -169,6 +170,8 @@ class NetworkModel:
 
 def make_model(cfg, name, hp, seed):
     spec = cfg["models"][name]
+    if spec["kind"] == "manuscript":
+        return ManuscriptModel(spec, hp, cfg["manuscript"], seed)
     if spec["kind"] != "network":
         return SklearnModel(spec, hp, seed)
     return NetworkModel(spec, hp, cfg["network"], seed)
@@ -177,9 +180,17 @@ def make_model(cfg, name, hp, seed):
 def prepare(cfg, name, hp, X_fit, y_fit, held, seed):
     """Fit preprocessing on X_fit only. Returns fit-set arrays, a transform for held-out rows, and the preprocessor."""
     spec, ds = cfg["models"][name], cfg["dataset"]
-    prep = data.Preprocessor(ds, spec.get("imputation", "simple")).fit(X_fit)
+    prep = data.Preprocessor(ds, spec.get("imputation", "simple"), spec.get("scaling", "standard")).fit(X_fit)
     space = (lambda A: prep.similarity_space(A, hp["metric"])) if spec.get("graph") else (lambda A: (None, None))
     Z, y = prep.transform(X_fit), y_fit
+    if spec["kind"] == "manuscript":
+        # S holds the real patients, the only possible senders in the graph. Z holds the same rows, then any synthetic ones.
+        S, held = Z, [prep.transform(A) for A in held]
+        if spec["imbalance"] in ("smote", "smotenc"):
+            Z, y = data.plain_smote_training_rows(Z, y, seed) if spec["imbalance"] == "smote" else data.smote_training_rows(Z, y, ds, seed)
+            if not np.array_equal(Z[:len(S)], S):
+                raise RuntimeError("synthetic rows must follow the real ones")
+        return Z, y, S, "euclidean", [(A, A) for A in held], prep
     S, metric = space(X_fit)
     if spec["imbalance"] == "smote":
         if spec.get("graph"):
@@ -303,7 +314,7 @@ def run_test(cfg, name, seed, fold, X, y, info, out, lock):
     a, b = sel["calibration"]["slope"], sel["calibration"]["intercept"]
 
     def predict(A):
-        score, w = m.score(prep.transform(A), prep.similarity_space(A, hp["metric"])[0] if S is not None else None)
+        score, w = m.score(prep.transform(A), prep.similarity_space(A, hp.get("metric", "euclidean"))[0] if S is not None else None)
         return score, 1 / (1 + np.exp(-(a * score + b))), w
 
     X_test = X.iloc[test]
@@ -321,6 +332,9 @@ def run_test(cfg, name, seed, fold, X, y, info, out, lock):
     if w is not None:
         pred["w_graph"], pred["w_features"] = w[:, 0], w[:, 1]
     pred.to_csv(folder / "predictions.csv", index=False)
+    if len(info.get("unknown_outcome", ())):          # never trained on; scored for the sensitivity analyses only
+        u = predict(info["unknown_outcome"])
+        pd.DataFrame({"unknown_id": range(len(u[0])), "score": u[0], "prob": u[1]}).to_csv(folder / "unknown_outcome.csv", index=False)
     if name in cfg["robustness"]["models"]:
         pd.DataFrame({"row_id": test, "y_true": y[test], **{
             k: predict(P)[0] for k, P in data.perturbations(X_test, prep.sd_, cfg, seed * 100 + fold).items()

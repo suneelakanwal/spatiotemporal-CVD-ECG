@@ -13,6 +13,7 @@ from scipy import stats
 
 from cvd.data import outcome
 from cvd.figures import BLUE, INK, MUTED, ORANGE, plt, save
+from cvd.evaluation import outcome_sensitivity
 from cvd.training.framingham import run_dir
 
 POINTS = {"youden": "Youden (exploratory)", "specificity_target": "80% specificity", "sensitivity_target": "80% sensitivity"}
@@ -203,7 +204,7 @@ def load_predictions(cfg, out, models, seeds):
     return preds, meta, len(ids)
 
 
-def report(cfg, out, models, seeds):
+def report(cfg, out, models, seeds, censoring_weights=None):
     out, ev = Path(out), cfg["evaluation"]
     preds, meta, n = load_predictions(cfg, out, models, seeds)
     boot = bootstrap(preds, n, ev["bootstrap"])
@@ -229,6 +230,9 @@ def report(cfg, out, models, seeds):
         t.to_csv(tab / f"{name}.csv", index=False)
     robust = robustness(cfg, out, models, seeds, preds)
     robust.to_csv(tab / "robustness.csv", index=False)
+    if (run_dir(out, models[0], seeds[0], 0) / "unknown_outcome.csv").exists():
+        pairs = [p for p in [ev["primary_comparison"], *ev["secondary_comparisons"]] if set(p) <= set(models)]
+        outcome_sensitivity.table(out, preds, pairs, ev["outer_folds"], censoring_weights).to_csv(tab / "outcome_sensitivity.csv", index=False)
 
     M = metrics.set_index(["model", "metric"])
     cell = lambda m, k: "{estimate:.3f} ({ci_low:.3f} to {ci_high:.3f})".format(**M.loc[(m, k)])
@@ -284,8 +288,9 @@ def robustness(cfg, out, models, seeds, preds):
 
 
 def figures(folder, preds, metrics, comp, ev):
-    shown = [(m, c) for m, c in (("scalar_gate", BLUE), ("logreg", ORANGE)) if m in preds]
-    names = {"scalar_gate": "Scalar gate", "logreg": "Logistic regression"}
+    main = ev["primary_comparison"][0]
+    shown = [(m, c) for m, c in ((main, BLUE), ("logreg", ORANGE)) if m in preds]
+    names = {main: main.replace("_", " ").capitalize(), "logreg": "Logistic regression"}
     a = metrics[metrics.metric == "auroc"].iloc[::-1]
     fig, ax = plt.subplots()
     ax.hlines(range(len(a)), a.ci_low, a.ci_high, color=BLUE, lw=2.5)
@@ -301,7 +306,7 @@ def figures(folder, preds, metrics, comp, ev):
         ax.hlines(range(len(c)), c.ci_low, c.ci_high, color=BLUE, lw=2.5)
         ax.plot(c.difference, range(len(c)), "o", color=BLUE, ms=10)
         ax.set_yticks(range(len(c)), [f"vs {r.second}\n({r.role})" for r in c.itertuples()], fontsize=14)
-        ax.set(xlabel="AUROC difference, scalar gate minus other", ylim=(-0.6, len(c) - 0.4))
+        ax.set(xlabel=f"AUROC difference, {main.replace('_', ' ')} minus other", ylim=(-0.6, len(c) - 0.4))
         save(fig, folder, "comparisons")
     if not shown:
         return
@@ -365,7 +370,7 @@ def pilot_report(cfg, out, models, seeds, folds):
                              "inner_auprc": w_auprc(y, p.score.to_numpy(), one)[0], "score_sd": p.score.std(),
                              "flagged_share": (p.prob >= j["thresholds"]["youden"]).mean(), "epochs": j["epochs"],
                              "chosen": json.dumps(j["chosen"]), "fits": j["n_fits"], "seconds": j["seconds"]})
-                if m == "scalar_gate" and f == folds[0] and s == seeds[0]:
+                if m == cfg["evaluation"]["primary_comparison"][0] and f == folds[0] and s == seeds[0]:
                     h = pd.read_csv(d / "inner_history.csv")
                     h = h[h.candidate == j["candidates"].index(best)]
                     for i, g in h.groupby("inner_fold"):

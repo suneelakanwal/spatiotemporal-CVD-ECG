@@ -1,4 +1,4 @@
-# Framingham, manuscript architecture. Data section only: models, folds and comparisons are added after the protocol is approved.
+# Framingham, manuscript architecture, baselines and ablations. NOT frozen: test folds cannot be scored without a lock file.
 # configs/framingham.yaml and configs/framingham_corrected.yaml are earlier versions and stay unchanged.
 dataset:
   target: CHD10_corrected       # ANYCHD == 1 and TIMECHD <= 3650
@@ -17,8 +17,66 @@ dataset:
     missing: {glucose: 388, education: 105, BPMeds: 53, totChol: 50, cigsPerDay: 29, BMI: 19, heartRate: 1}
     means: {age: 49.580189, sysBP: 132.354599, BMI: 25.800801, glucose: 81.963655}
 
-# Values stated in the manuscript (Table 2 and section 4.1).
-preprocessing: {imputation: iterative, scaling: robust, oversampling: smote}
-graph: {k: 5, metric: euclidean, senders: real training patients only}
-network: {repeats: 5, dropout: 0.3}
-training: {optimiser: adamw, lr: 0.001, weight_decay: 0.0001, batch: 32, max_epochs: 20, loss: focal_bce}
+evaluation:
+  seeds: [101, 102, 103, 104, 105]
+  outer_folds: 5
+  inner_folds: 5
+  bootstrap: 2000
+  benchmark: 0.02                    # AUROC difference used to describe size; not a clinical threshold
+  primary_comparison: [proposed, mlp]
+  secondary_comparisons:             # Holm correction
+    - [proposed, scales_fixed]
+    - [proposed, no_gat]
+    - [proposed, mlp_branch]
+    - [proposed, logreg]
+  exploratory_comparisons:           # never receive a decision
+    - [proposed_tuned, mlp]
+    - [proposed_tuned, proposed]
+    - [proposed, one_copy]
+    - [proposed, mean_pooling]
+    - [proposed, no_resampling]
+    - [proposed, class_weights]
+    - [proposed, random_forest]
+    - [proposed, grad_boosting]
+  target_sensitivity: 0.80
+  target_specificity: 0.80
+
+robustness:                          # changes to test inputs only; models are not retrained
+  models: [logreg, mlp, proposed]
+  noise_sd: [0.1, 0.25]
+  missing_fraction: [0.1, 0.2, 0.3]
+
+# Values stated in the manuscript (Table 2 and section 4.1). Patience is not stated there.
+manuscript: {k: 5, lr: 0.001, batch: 32, max_epochs: 20, patience: 10, loss: focal_bce}
+# Used by the MLP baseline.
+network: {hidden: 32, heads: 4, lr: 0.003, max_epochs: 300, patience: 30}
+
+# Every model uses the same imputation and scaling, so that a difference comes from the model.
+# `grid` is searched by inner cross-validation. A grid with one value is not tuning.
+models:
+  logreg:         {kind: logreg, imputation: iterative, scaling: robust, imbalance: class_weight, grid: {C: [0.001, 0.01, 0.1, 1.0, 10.0]}}
+  random_forest:  {kind: random_forest, imputation: iterative, scaling: robust, imbalance: class_weight, grid: {min_samples_leaf: [5, 20, 50]}}
+  grad_boosting:  {kind: grad_boosting, imputation: iterative, scaling: robust, imbalance: class_weight, grid: {learning_rate: [0.02, 0.05, 0.1], max_leaf_nodes: [4, 15]}}
+  mlp:            {kind: network, encoder: mlp, imputation: iterative, scaling: robust, imbalance: class_weight, grid: &four {dropout: [0.2, 0.5], weight_decay: [0.0001, 0.01]}}
+  proposed:       {kind: manuscript, imputation: iterative, scaling: robust, imbalance: smote, grid: &published {dropout: [0.3], weight_decay: [0.0001]}}
+  proposed_tuned: {kind: manuscript, imputation: iterative, scaling: robust, imbalance: smote, grid: *four}
+  # ablations: one change each
+  scales_fixed:   {kind: manuscript, imputation: iterative, scaling: robust, imbalance: smote, grid: *published, options: {learn_scales: false}}
+  no_gat:         {kind: manuscript, imputation: iterative, scaling: robust, imbalance: smote, grid: *published, options: {graph: false}}
+  mlp_branch:     {kind: manuscript, imputation: iterative, scaling: robust, imbalance: smote, grid: *published, options: {sequence: mlp}}
+  one_copy:       {kind: manuscript, imputation: iterative, scaling: robust, imbalance: smote, grid: *published, options: {repeats: 1}}
+  mean_pooling:   {kind: manuscript, imputation: iterative, scaling: robust, imbalance: smote, grid: *published, options: {attention: false}}
+  no_resampling:  {kind: manuscript, imputation: iterative, scaling: robust, imbalance: none, grid: *published}
+  class_weights:  {kind: manuscript, imputation: iterative, scaling: robust, imbalance: class_weight, grid: *published}
+
+# Lower priority. Run only if time allows; never mixed silently with the models above.
+conditional_models:
+  conv_bilstm:      {kind: manuscript, network: conv_bilstm, imputation: iterative, scaling: robust, imbalance: class_weight, grid: *published}
+  three_copies:     {kind: manuscript, imputation: iterative, scaling: robust, imbalance: smote, grid: *published, options: {repeats: 3}}
+  ten_copies:       {kind: manuscript, imputation: iterative, scaling: robust, imbalance: smote, grid: *published, options: {repeats: 10}}
+  smote_categorical: {kind: manuscript, imputation: iterative, scaling: robust, imbalance: smotenc, grid: *published}
+  random_neighbours: {kind: manuscript, imputation: iterative, scaling: robust, imbalance: smote, neighbours: random, grid: *published}
+  gaussian_weights: {kind: manuscript, imputation: iterative, scaling: robust, imbalance: smote, edge_weights: true, grid: *published}
+  configuration_1:  {kind: manuscript, imputation: iterative, scaling: robust, imbalance: smote, grid: *published, options: {learn_scales: false, gat_layers: 1, lstm_layers: 1, dense: 1}}
+  configuration_2:  {kind: manuscript, imputation: iterative, scaling: robust, imbalance: smote, grid: *published, options: {learn_scales: false, gat_layers: 2, lstm_layers: 1, dense: 1}}
+  configuration_3:  {kind: manuscript, imputation: iterative, scaling: robust, imbalance: smote, grid: *published, options: {learn_scales: false, gat_layers: 2, lstm_layers: 3, dense: 1}}

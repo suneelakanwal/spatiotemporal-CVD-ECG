@@ -12,6 +12,7 @@ import sys
 import time
 from pathlib import Path
 
+import pandas as pd
 import yaml
 from joblib import Parallel, delayed
 
@@ -39,13 +40,20 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--lock")
     ap.add_argument("--config", default=str(ROOT / "configs/framingham_corrected.yaml"))
+    ap.add_argument("--conditional", nargs="*", default=[], help="lower-priority models to add; the lock file must cover them")
+    ap.add_argument("--censoring-weights", help="private CSV with one column `weight`, in the order of the analysed patients")
     ap.add_argument("--jobs", type=int, default=-1, help="parallel runs; -1 uses every CPU core")
     a = ap.parse_args()
     cfg = yaml.safe_load(open(a.config))
+    for m in a.conditional:
+        cfg["models"][m] = cfg["conditional_models"][m]
     if a.stage == "final":
         protocol.require_frozen(cfg, a.lock)
     X, y, info = load(a.data, cfg["dataset"])
-    public = {k: v for k, v in info.items() if k != "status"}
+    public = {k: v for k, v in info.items() if k not in ("status", "unknown_outcome")}
+    weights = None if a.censoring_weights is None else pd.read_csv(a.censoring_weights).weight.to_numpy()
+    if weights is not None and (len(weights) != len(y) or not (weights >= 0).all()):
+        raise SystemExit("the censoring weights do not belong to these patients")
     print(json.dumps(public))
     ev, out = cfg["evaluation"], Path(a.out)
     plan = cfg["pilot"] if a.stage == "pilot" else {
@@ -70,7 +78,7 @@ def main():
         return
     freeze_selections(out, jobs)
     run_all([delayed(run_test)(cfg, *j, X, y, info, a.out, a.lock) for j in jobs], a.jobs, "test folds")
-    report(cfg, out, plan["models"], plan["seeds"])
+    report(cfg, out, plan["models"], plan["seeds"], weights)
     print((out / "tables/report.md").read_text())
 
 
