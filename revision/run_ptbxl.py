@@ -71,6 +71,14 @@ def predict(net, X, rec, stats, multi, ks=range(9), bs=64):
     return P / len(ks)
 
 
+def safe_job(a):
+    """One failing configuration must not stop the others."""
+    try:
+        return job(a)
+    except Exception as e:
+        return f"FAILED {a[2]} s{a[3]}: {e!r}"
+
+
 def job(a):
     data, out, name, seed, hp = a
     f = f"{out}/{name}__s{seed}.npz"
@@ -125,5 +133,5 @@ if __name__ == "__main__":
     hp = {**HP, **json.loads(os.environ.get("HP", "{}"))}
     J = [(data, out, j.split(":")[0], int(j.split(":")[1]), hp) for j in jobs.split(",")]
     with get_context("spawn").Pool(workers, maxtasksperchild=1) as P:
-        for f in P.imap_unordered(job, J, chunksize=1):
-            print("saved", f, flush=True)
+        for f in P.imap_unordered(safe_job, J, chunksize=1):
+            print(f if f.startswith("FAILED") else f"saved {f}", flush=True)

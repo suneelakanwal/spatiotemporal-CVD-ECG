@@ -79,7 +79,7 @@ class TemporalBranch(nn.Module):
         if self.attention:
             a = self.v(torch.tanh(self.Wh(h))).squeeze(-1).softmax(-1)
         else:
-            a = torch.full(h.shape[:2], 1.0 / h.shape[1], dtype=h.dtype)
+            a = h.new_full(h.shape[:2], 1.0 / h.shape[1])
         return self.proj((a.unsqueeze(-1) * h).sum(1)), a
 
 

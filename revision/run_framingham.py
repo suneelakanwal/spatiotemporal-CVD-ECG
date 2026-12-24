@@ -145,12 +145,18 @@ CONFIGS = {
 
 
 def baseline(name, D, seed):
-    m = {"lr": LogisticRegression(max_iter=2000), "rf": RandomForestClassifier(400, min_samples_leaf=5, random_state=seed),
-         "gb": GradientBoostingClassifier(random_state=seed),
-         "mlp": MLPClassifier((128, 64), alpha=1e-2, early_stopping=True, random_state=seed, max_iter=100)}[name.replace("_leaky", "")]
-    m.fit(D["Xt"], D["yt"])
-    pv, pe = m.predict_proba(D["Xv"])[:, 1], m.predict_proba(D["Xe"])[:, 1]
-    return dict(pv=pv, pe=pe, th=youden(D["yv"], pv), val_auc=roc_auc_score(D["yv"], pv))
+    """Reference models. Their main regularization parameter is chosen by validation AUC, as for the proposed model."""
+    grid = {"lr": [LogisticRegression(C=c, max_iter=5000) for c in (0.01, 0.1, 1.0)],
+            "rf": [RandomForestClassifier(400, min_samples_leaf=n, random_state=seed) for n in (5, 20, 50)],
+            "gb": [GradientBoostingClassifier(n_estimators=n, max_depth=d, learning_rate=0.05, random_state=seed) for n in (50, 100, 200) for d in (1, 3)],
+            "mlp": [MLPClassifier((128, 64), alpha=a, learning_rate_init=1e-3, max_iter=n, random_state=seed) for a in (1e-2, 1.0, 10.0) for n in (5, 20)]}
+    best = None
+    for m in grid[name.replace("_leaky", "")]:
+        m.fit(D["Xt"], D["yt"])
+        pv = m.predict_proba(D["Xv"])[:, 1]; v = roc_auc_score(D["yv"], pv)
+        if best is None or v > best["val_auc"]:
+            best = dict(pv=pv, pe=m.predict_proba(D["Xe"])[:, 1], th=youden(D["yv"], pv), val_auc=v)
+    return best
 
 
 def job(a):
