@@ -19,7 +19,7 @@ python analyse_framingham.py runs/fram ../manuscript/results/framingham.json
 ## PTB-XL (official folds 1-8 / 9 / 10)
 ```bash
 python prepare_ptbxl.py PTBXL_DIR ptbxl100.npz           # filter, official superclass map
-python pilot_ptbxl.py ptbxl100.npz runs/pilot            # learning rate and pooling, fold 9 only
+python pilot_ptbxl.py ptbxl100.npz runs/pilot 4 30          # learning rate and pooling, fold 9 only
 python run_ptbxl.py ptbxl100.npz runs/ptb proposed:42,proposed:123,fixed_scalars:42 4
 python baseline_ptbxl.py ptbxl100.npz runs/ptb
 python analyse_ptbxl.py runs/ptb ../manuscript/results/ptbxl.json

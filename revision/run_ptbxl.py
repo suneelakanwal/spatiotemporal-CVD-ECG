@@ -2,8 +2,9 @@
 
 Each epoch draws one random 2 s window per training recording. At test time the class probabilities of all nine
 windows are averaged, so every metric is computed per recording. Checkpoints are selected on fold 9 only.
+Runs on a GPU (float32) when one is available, otherwise on the CPU (bfloat16 autocast).
 usage: python run_ptbxl.py DATA.npz OUT_DIR JOBS [workers]     JOBS: comma list of name:seed"""
-import os, sys, time
+import json, os, sys, time
 os.environ.setdefault("OMP_NUM_THREADS", "1")
 from multiprocessing import get_context
 import numpy as np, torch, torch.nn as nn, torch.nn.functional as F
@@ -17,6 +18,7 @@ CONFIGS = {
     "no_attention": dict(attention=False), "gat_only": dict(use_lstm=False), "bilstm_only": dict(use_gat=False),
     "mean_pool": dict(lead_pool=False), "multilabel": {}, "cnn": None, "cnn_multilabel": None,
 }
+DEV = "cuda" if torch.cuda.is_available() else "cpu"
 HP = dict(lr=3e-3, epochs=12, batch=32, dropout=0.3, lead_pool=True)
 
 
@@ -39,15 +41,18 @@ class CNN(nn.Module):
         return self.out(torch.cat([h.mean(2), nodes.flatten(1)], 1))
 
 
-def windows(X, rec, k, stats, noise=None):
-    """Return z-scored windows and standardised (mean, SD) lead descriptors. X in mV."""
-    x = np.stack([X[r, s * 100:s * 100 + 200] for r, s in zip(rec, k)])
-    if noise is not None:
-        x = x + noise.normal(0, 0.01, x.shape).astype(np.float32)           # sigma = 0.01 mV
-    mu, sd = x.mean(1), x.std(1)
-    nodes = np.stack([(mu - stats[0]) / stats[1], (np.log(sd + 1e-3) - stats[2]) / stats[3]], -1)
-    z = (x - mu[:, None]) / (sd[:, None] + 1e-6)
-    return torch.from_numpy(z.astype(np.float32)), torch.from_numpy(nodes.astype(np.float32))
+def windows(X, rec, k, stats, noise=False):
+    """Return z-scored windows and standardised (mean, SD) lead descriptors. X in mV (array on disk or tensor on DEV)."""
+    if torch.is_tensor(X):
+        x = X[torch.as_tensor(rec, device=X.device)[:, None], torch.as_tensor(k, device=X.device)[:, None] * 100 + torch.arange(200, device=X.device)]
+    else:
+        x = torch.from_numpy(np.stack([X[r, s * 100:s * 100 + 200] for r, s in zip(rec, k)]))
+    if noise:
+        x = x + 0.01 * torch.randn_like(x)                                  # sigma = 0.01 mV
+    mu, sd = x.mean(1), x.std(1, correction=0)
+    m0, m1, s0, s1 = (torch.as_tensor(v, dtype=x.dtype, device=x.device) for v in stats)
+    nodes = torch.stack([(mu - m0) / m1, ((sd + 1e-3).log() - s0) / s1], -1)
+    return (x - mu[:, None]) / (sd[:, None] + 1e-6), nodes
 
 
 def node_stats(X, rec):
@@ -59,10 +64,10 @@ def node_stats(X, rec):
 
 def predict(net, X, rec, stats, multi, ks=range(9), bs=64):
     net.eval(); P = 0
-    with torch.no_grad(), torch.autocast("cpu", dtype=torch.bfloat16):
+    with torch.no_grad(), torch.autocast("cpu", dtype=torch.bfloat16, enabled=DEV == "cpu"):
         for k in ks:
             o = torch.cat([net(*windows(X, r, [k] * len(r), stats)).float() for r in np.array_split(rec, max(1, len(rec) // bs))])
-            P = P + (o.sigmoid() if multi else o.softmax(1)).numpy()
+            P = P + (o.sigmoid() if multi else o.softmax(1)).cpu().numpy()
     return P / len(ks)
 
 
@@ -78,10 +83,13 @@ def job(a):
     use = (n > 0) if multi else (n == 1)
     tr, va, te = (np.where(use & (split == s))[0] for s in range(3))
     y = torch.tensor(Y, dtype=torch.float32) if multi else torch.tensor(Y.argmax(1))
-    stats = node_stats(X, tr)
-    freq = Y[tr].mean(0); w = torch.tensor(np.sqrt(1 / freq), dtype=torch.float32); w = w / w.mean()
+    stats = node_stats(X, tr); yd = y.to(DEV)
+    if DEV == "cuda":
+        X = torch.from_numpy(np.asarray(X)).to(DEV)
+    freq = Y[tr].mean(0); w = torch.tensor(np.sqrt(1 / freq), dtype=torch.float32); w = (w / w.mean()).to(DEV)
     cfg = CONFIGS[name]
     net = CNN(5) if cfg is None else ECGNet(**{"dropout": hp["dropout"], "lead_pool": hp["lead_pool"], **cfg})
+    net.to(DEV)
     opt = torch.optim.AdamW(net.parameters(), lr=hp["lr"], weight_decay=1e-4)
     steps = hp["epochs"] * int(np.ceil(len(tr) / hp["batch"]))
     sch = torch.optim.lr_scheduler.OneCycleLR(opt, hp["lr"], total_steps=steps, pct_start=0.15)
@@ -89,11 +97,11 @@ def job(a):
     for ep in range(hp["epochs"]):
         net.train(); tot = 0
         for r in np.array_split(rng.permutation(tr), int(np.ceil(len(tr) / hp["batch"]))):
-            x, nodes = windows(X, r, rng.integers(0, 9, len(r)), stats, rng)
-            with torch.autocast("cpu", dtype=torch.bfloat16):
+            x, nodes = windows(X, r, rng.integers(0, 9, len(r)), stats, True)
+            with torch.autocast("cpu", dtype=torch.bfloat16, enabled=DEV == "cpu"):
                 o = net(x, nodes)
             o = o.float()
-            loss = F.binary_cross_entropy_with_logits(o, y[r]) if multi else focal_ce(o, y[r], w)
+            loss = F.binary_cross_entropy_with_logits(o, yd[r]) if multi else focal_ce(o, yd[r], w)
             opt.zero_grad(); loss.backward(); nn.utils.clip_grad_norm_(net.parameters(), 1.0); opt.step(); sch.step()
             tot += loss.item() * len(r)
         p = predict(net, X, va, stats, multi, ks=(0, 4, 8))
@@ -106,15 +114,16 @@ def job(a):
     net.load_state_dict(state)
     sc = getattr(getattr(net, "head", None), "scalars", None)
     np.savez(f, pv=predict(net, X, va, stats, multi), pe=predict(net, X, te, stats, multi), yv=Y[va], ye=Y[te], te=te, patient=d["patient"][te],
-             hist=np.array(hist), params=n_params(net), scalars=np.ones(2) if sc is None else sc.detach().numpy(), secs=time.time() - t0)
-    torch.save(dict(state=state, stats=stats, cfg=cfg), f.replace(".npz", ".pt"))
+             hist=np.array(hist), params=n_params(net), scalars=np.ones(2) if sc is None else sc.detach().cpu().numpy(), secs=time.time() - t0)
+    torch.save(dict(state={k: v.cpu() for k, v in state.items()}, stats=stats, cfg=cfg, hp=hp), f.replace(".npz", ".pt"))
     return f
 
 
 if __name__ == "__main__":
     data, out, jobs = sys.argv[1:4]; workers = int(sys.argv[4]) if len(sys.argv) > 4 else 4
     os.makedirs(out, exist_ok=True)
-    J = [(data, out, j.split(":")[0], int(j.split(":")[1]), HP) for j in jobs.split(",")]
+    hp = {**HP, **json.loads(os.environ.get("HP", "{}"))}
+    J = [(data, out, j.split(":")[0], int(j.split(":")[1]), hp) for j in jobs.split(",")]
     with get_context("spawn").Pool(workers, maxtasksperchild=1) as P:
         for f in P.imap_unordered(job, J, chunksize=1):
             print("saved", f, flush=True)

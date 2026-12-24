@@ -47,13 +47,13 @@ def cm(M, names, name):
 def fig_ptb():
     from sklearn.manifold import TSNE
     from models import ECGNet
-    from run_ptbxl import windows, HP
+    from run_ptbxl import windows
     torch.set_num_threads(2)
     r = np.load(f"{pruns}/proposed__s42.npz"); y, q = r["ye"].argmax(1), r["pe"].argmax(1)
     cm(multi_cm(y, q), CL, "confusion_matrix_cvd")
     cm(multi_cm((y > 0).astype(int), (q > 0).astype(int), 2), ["NORM", "Non-NORM"], "confusion_matrix_triage")
     c = torch.load(f"{pruns}/proposed__s42.pt", weights_only=False)
-    m = ECGNet(**{"lead_pool": HP["lead_pool"], **c["cfg"]}); m.load_state_dict(c["state"]); m.eval()
+    m = ECGNet(**{"lead_pool": c["hp"]["lead_pool"], **c["cfg"]}); m.load_state_dict(c["state"]); m.eval()
     X = np.load(ptb.replace(".npz", "_X.npy"), mmap_mode="r"); te = r["te"]; F = []
     with torch.no_grad():
         for b in np.array_split(te, 30): F.append(m(*windows(X, b, [4] * len(b), c["stats"]), return_features=True)[1].numpy())

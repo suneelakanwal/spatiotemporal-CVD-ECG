@@ -6,7 +6,7 @@ import json, sys
 import numpy as np, torch
 from scipy.stats import spearmanr
 from models import ECGNet
-from run_ptbxl import windows, HP
+from run_ptbxl import windows
 torch.set_num_threads(2)
 data, runs, out, seeds = sys.argv[1:4] + [[int(s) for s in sys.argv[4].split(",")]]
 d = np.load(data); X = np.load(data.replace(".npz", "_X.npy"), mmap_mode="r"); Y, n, sp = d["Y"], d["n"], d["split"]
@@ -16,7 +16,7 @@ rng = np.random.default_rng(0)
 
 def load(s):
     c = torch.load(f"{runs}/proposed__s{s}.pt", weights_only=False)
-    m = ECGNet(**{"lead_pool": HP["lead_pool"], **c["cfg"]}); m.load_state_dict(c["state"]); m.eval()
+    m = ECGNet(**{"lead_pool": c["hp"]["lead_pool"], **c["cfg"]}); m.load_state_dict(c["state"]); m.eval()
     return m, c["stats"]
 
 
