@@ -1,0 +1,194 @@
+"""Leakage-free 5-fold cross-validation on Framingham. Every fitted step sees the training part only:
+split -> imputer -> scaler -> SMOTE -> k-NN graph -> training. Validation and test patients receive
+edges from training patients but never send any, so no test information reaches another patient.
+usage: python run_framingham.py DATA_CSV OUT_DIR [workers]"""
+import json, os, sys, time, warnings
+os.environ.setdefault("OMP_NUM_THREADS", "1")
+from multiprocessing import get_context
+import numpy as np, pandas as pd, torch
+from sklearn.experimental import enable_iterative_imputer  # noqa: F401
+from sklearn.impute import IterativeImputer
+from sklearn.preprocessing import RobustScaler
+from sklearn.model_selection import StratifiedKFold, train_test_split
+from sklearn.neighbors import NearestNeighbors
+from sklearn.linear_model import LogisticRegression
+from sklearn.ensemble import RandomForestClassifier, GradientBoostingClassifier
+from sklearn.neural_network import MLPClassifier
+from sklearn.metrics import roc_auc_score, roc_curve
+from imblearn.over_sampling import SMOTE, SMOTENC
+from models import FraminghamNet, focal_bce, n_params
+warnings.filterwarnings("ignore")
+
+CAT = ["male", "education", "currentSmoker", "BPMeds", "prevalentStroke", "prevalentHyp", "diabetes"]
+SEEDS = [42, 123, 2025, 7, 21]
+GRID = [dict(lr=lr, dropout=d) for lr in (1e-3, 3e-4) for d in (0.3, 0.5)]
+N_SPLITS = 5
+
+
+def fold_data(csv, fold, sampler="smote"):
+    df = pd.read_csv(csv)
+    y = df.pop("TenYearCHD").to_numpy()
+    X = df.to_numpy(float)
+    if sampler == "leaky":        # deliberately wrong order, only to measure how much it inflates the metrics
+        X = IterativeImputer(max_iter=15, random_state=42).fit_transform(X)
+        X, y = SMOTE(random_state=42).fit_resample(RobustScaler().fit_transform(X), y)
+    tr, te = list(StratifiedKFold(N_SPLITS, shuffle=True, random_state=42).split(X, y))[fold]
+    tr, va = train_test_split(tr, test_size=0.15, stratify=y[tr], random_state=42)
+    imp = IterativeImputer(max_iter=15, random_state=42).fit(X[tr])
+    lo, hi = np.nanmin(X[tr], 0), np.nanmax(X[tr], 0)
+    cat = [df.columns.get_loc(c) for c in CAT]
+    def impute(A):
+        B = np.clip(imp.transform(A), lo, hi)
+        B[:, cat] = np.round(B[:, cat])
+        return B
+    A = {k: impute(X[i]) for k, i in (("tr", tr), ("va", va), ("te", te))}
+    sc = RobustScaler().fit(A["tr"])
+    A = {k: sc.transform(v) for k, v in A.items()}
+    Xt, yt = A["tr"], y[tr]
+    if sampler == "smote":
+        Xt, yt = SMOTE(random_state=42).fit_resample(Xt, yt)
+    elif sampler == "smotenc":
+        Xt, yt = SMOTENC(cat, random_state=42).fit_resample(Xt, yt)
+    return dict(Xt=Xt, yt=yt, Xv=A["va"], yv=y[va], Xe=A["te"], ye=y[te], te=te, names=list(df.columns), n_real=len(tr))
+
+
+class Graph:
+    """k-NN graph: Gaussian-kernel weights, symmetrised among training nodes, self-loops."""
+
+    def __init__(self, Xt, Xq, k):
+        n, m = len(Xt), len(Xq)
+        nn_ = NearestNeighbors(n_neighbors=k + 1).fit(Xt)
+        d, i = nn_.kneighbors(Xt)
+        d, i = d[:, 1:], i[:, 1:]
+        self.sigma = s = np.median(d) + 1e-8
+        E = {}
+        src, dst = i.ravel(), np.repeat(np.arange(n), k)
+        w = np.exp(-d.ravel() ** 2 / (2 * s * s))
+        keys = np.concatenate([dst * n + src, src * n + dst])
+        keys, first = np.unique(keys, return_index=True)
+        w = np.concatenate([w, w])[first]
+        dst, src = keys // n, keys % n
+        dq, iq = nn_.kneighbors(Xq, n_neighbors=k)
+        allN = np.arange(n + m)
+        dst = np.concatenate([dst, n + np.repeat(np.arange(m), k), allN])
+        src = np.concatenate([src, iq.ravel(), allN])
+        w = np.concatenate([w, np.exp(-dq.ravel() ** 2 / (2 * s * s)), np.ones(n + m)])
+        o = np.lexsort((src, dst))
+        self.src = torch.tensor(src[o]); self.w = torch.tensor(np.maximum(w[o], 1e-6), dtype=torch.float32)
+        cnt = np.bincount(dst, minlength=n + m)
+        self.ptr = torch.tensor(np.r_[0, np.cumsum(cnt)]); self.cnt = torch.tensor(cnt)
+
+    def incoming(self, nodes):
+        """Unique source nodes and re-indexed edges pointing at `nodes`."""
+        c = self.cnt[nodes]
+        i = torch.repeat_interleave(torch.arange(len(nodes)), c)
+        off = torch.arange(len(i)) - torch.repeat_interleave(torch.cumsum(c, 0) - c, c)
+        e = self.ptr[nodes][i] + off
+        u, j = torch.unique(self.src[e], return_inverse=True)
+        return u, j, i, self.w[e]
+
+
+def youden(y, p):
+    f, t, th = roc_curve(y, p)
+    k = np.argmax(t - f)
+    return float(np.clip(th[k], 0, 1))
+
+
+def train_net(D, seed, lr=1e-3, dropout=0.3, W=5, k=5, epochs=20, patience=6, model_kw=None, keep=False):
+    torch.manual_seed(seed); rng = np.random.default_rng(seed)
+    G = Graph(D["Xt"], np.vstack([D["Xv"], D["Xe"]]), k)
+    X = torch.tensor(np.vstack([D["Xt"], D["Xv"], D["Xe"]]), dtype=torch.float32)
+    y = torch.tensor(D["yt"], dtype=torch.float32)
+    n, nv = len(D["Xt"]), len(D["Xv"])
+    net = FraminghamNet(X.shape[1], dropout=dropout, **(model_kw or {}))
+    opt = torch.optim.AdamW(net.parameters(), lr=lr, weight_decay=1e-4)
+    def predict(idx):
+        net.eval()
+        with torch.no_grad():
+            return torch.cat([net(X, b, G, W) for b in idx.split(512)]).squeeze(1).sigmoid().numpy()
+    va, te = torch.arange(n, n + nv), torch.arange(n + nv, len(X))
+    best, state, bad, hist = -1, None, 0, []
+    for ep in range(epochs):
+        net.train(); tot = 0
+        for b in torch.tensor(rng.permutation(n)).split(32):
+            loss = focal_bce(net(X, b, G, W).squeeze(1), y[b])
+            opt.zero_grad(); loss.backward()
+            torch.nn.utils.clip_grad_norm_(net.parameters(), 1.0); opt.step()
+            tot += loss.item() * len(b)
+        auc = roc_auc_score(D["yv"], predict(va)); hist.append((tot / n, auc))
+        if auc > best:
+            best, bad = auc, 0
+            state = {a: t.clone() for a, t in net.state_dict().items()}
+        else:
+            bad += 1
+            if bad >= patience:
+                break
+    net.load_state_dict(state)
+    pv, pe = predict(va), predict(te)
+    r = dict(pv=pv, pe=pe, th=youden(D["yv"], pv), val_auc=best, hist=np.array(hist), params=n_params(net),
+             scalars=net.head.scalars.detach().numpy() if net.head.scalars is not None else np.ones(2))
+    return (r, net, X, G) if keep else r
+
+
+CONFIGS = {
+    "proposed": {}, "fixed_scalars": dict(model_kw=dict(fusion="fixed")),
+    "config1": dict(model_kw=dict(gat_layers=1, lstm_layers=1, fusion="simple")),
+    "config2": dict(model_kw=dict(gat_layers=2, lstm_layers=1, fusion="simple")),
+    "config3": dict(model_kw=dict(fusion="simple")), "config4": dict(model_kw=dict(fusion="expand")),
+    "no_attention": dict(model_kw=dict(attention=False)),
+    "gat_only": dict(model_kw=dict(use_lstm=False)), "bilstm_only": dict(model_kw=dict(use_gat=False)),
+    "W1": dict(W=1), "W3": dict(W=3), "W10": dict(W=10), "k3": dict(k=3), "k10": dict(k=10),
+    "act_leaky_relu": dict(model_kw=dict(act="leaky_relu")), "act_prelu": dict(model_kw=dict(act="prelu")),
+    "act_gelu": dict(model_kw=dict(act="gelu")), "act_swish": dict(model_kw=dict(act="swish")),
+    "smote_before_split": dict(sampler="leaky"), "no_resampling": dict(sampler="none"), "smotenc": dict(sampler="smotenc"),
+}
+
+
+def baseline(name, D, seed):
+    m = {"lr": LogisticRegression(max_iter=2000), "rf": RandomForestClassifier(400, min_samples_leaf=5, random_state=seed),
+         "gb": GradientBoostingClassifier(random_state=seed),
+         "mlp": MLPClassifier((128, 64), alpha=1e-2, early_stopping=True, random_state=seed, max_iter=100)}[name.replace("_leaky", "")]
+    m.fit(D["Xt"], D["yt"])
+    pv, pe = m.predict_proba(D["Xv"])[:, 1], m.predict_proba(D["Xe"])[:, 1]
+    return dict(pv=pv, pe=pe, th=youden(D["yv"], pv), val_auc=roc_auc_score(D["yv"], pv))
+
+
+def job(a):
+    csv, out, kind, name, fold, seed, hp = a
+    torch.set_num_threads(1)
+    f = f"{out}/{kind}__{name}__f{fold}__s{seed}.npz"
+    if os.path.exists(f):
+        return f
+    kw = dict(CONFIGS.get(name, {})) if kind == "net" else dict(sampler="leaky") if name.endswith("_leaky") else {}
+    D = fold_data(csv, fold, kw.pop("sampler", "smote"))
+    if kind == "base":
+        r = baseline(name, D, seed)
+    else:
+        r = train_net(D, seed, **{**hp, **kw})
+    np.savez(f, y=D["ye"], yv=D["yv"], idx=D["te"], **r)
+    return f
+
+
+def main():
+    csv, out = sys.argv[1:3]; workers = int(sys.argv[3]) if len(sys.argv) > 3 else 4
+    os.makedirs(out, exist_ok=True); t = time.time()
+    with get_context("spawn").Pool(workers) as P:
+        # 1. nested selection: each outer fold picks its learning rate and dropout on its own validation part
+        list(P.imap_unordered(job, [(csv, out, "grid", str(g), f, 42, GRID[g]) for f in range(N_SPLITS) for g in range(len(GRID))]))
+        hp = {}
+        for f in range(N_SPLITS):
+            v = [float(np.load(f"{out}/grid__{g}__f{f}__s42.npz")["val_auc"]) for g in range(len(GRID))]
+            hp[f] = GRID[int(np.argmax(v))]
+        json.dump(hp, open(f"{out}/selected_hp.json", "w")); print("selected", hp, round(time.time() - t), "s", flush=True)
+        # 2. all configurations with the selected values
+        J = [(csv, out, "net", c, f, s, hp[f]) for c in CONFIGS for f in range(N_SPLITS)
+             for s in (SEEDS if c in ("proposed", "fixed_scalars") else SEEDS[:3])]
+        J += [(csv, out, "base", b, f, 42, {}) for b in ("lr", "rf", "gb", "mlp", "rf_leaky", "lr_leaky") for f in range(N_SPLITS)]
+        for i, _ in enumerate(P.imap_unordered(job, J)):
+            if i % 40 == 0:
+                print(i, "/", len(J), round(time.time() - t), "s", flush=True)
+    print("done", round(time.time() - t), "s")
+
+
+if __name__ == "__main__":
+    main()
