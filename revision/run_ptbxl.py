@@ -6,7 +6,7 @@ Runs on a GPU (float32) when one is available, otherwise on the CPU (bfloat16 au
 usage: python run_ptbxl.py DATA.npz OUT_DIR JOBS [workers]     JOBS: comma list of name:seed"""
 import json, os, sys, time
 os.environ.setdefault("OMP_NUM_THREADS", "1")
-from multiprocessing import get_context
+from multiprocessing import current_process, get_context
 import numpy as np, torch, torch.nn as nn, torch.nn.functional as F
 from sklearn.metrics import f1_score, roc_auc_score
 from models import ECGNet, focal_ce, n_params
@@ -73,7 +73,11 @@ def predict(net, X, rec, stats, multi, ks=range(9), bs=64):
 
 def safe_job(a):
     """One failing configuration must not stop the others."""
+    if time.time() > float(os.environ.get("DEADLINE", "inf")) and not os.path.exists(f"{a[1]}/{a[2]}__s{a[3]}.npz"):
+        return f"FAILED {a[2]} s{a[3]}: not started, time limit"
     try:
+        if DEV == "cuda" and torch.cuda.device_count() > 1:
+            torch.cuda.set_device(current_process()._identity[0] % torch.cuda.device_count())
         return job(a)
     except Exception as e:
         return f"FAILED {a[2]} s{a[3]}: {e!r}"

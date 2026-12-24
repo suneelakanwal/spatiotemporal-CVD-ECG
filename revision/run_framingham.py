@@ -22,10 +22,20 @@ warnings.filterwarnings("ignore")
 CAT = ["male", "education", "currentSmoker", "BPMeds", "prevalentStroke", "prevalentHyp", "diabetes"]
 SEEDS = [42, 123, 2025, 7, 21]
 GRID = [dict(sampler=s, lr=lr, dropout=d, wd=w) for s in ("smote", "none") for lr in (1e-3, 3e-4, 1e-4) for d in (0.3, 0.5) for w in (1e-4, 1e-2)]
+# second block: derived clinical inputs, patient-graph definition and loss, all without resampling and with strong regularisation
+GRID += [dict(sampler="none", feats=f, metric=m, k=k, loss=l, lr=lr, dropout=0.5, wd=1e-2)
+         for f in ("raw", "clinical") for m, k in (("euclid", 5), ("euclid", 20), ("risk", 20)) for l in ("focal", "bce") for lr in (3e-4, 1e-4)]
 N_SPLITS = 5
 
 
-def fold_data(csv, fold, sampler="smote"):
+def clinical(A, names):
+    """Eight terms derived from the recorded variables: blood-pressure components and the classical interactions with age and sex."""
+    v = {n: A[:, i] for i, n in enumerate(names)}; age = (v["age"] - 50) / 10
+    return np.column_stack([A, v["sysBP"] - v["diaBP"], np.log(v["glucose"]), age ** 2, age * v["male"], age * v["cigsPerDay"] / 10,
+                            age * (v["sysBP"] - 130) / 20, age * (v["totChol"] - 235) / 40, v["male"] * v["cigsPerDay"] / 10])
+
+
+def fold_data(csv, fold, sampler="smote", feats="raw"):
     df = pd.read_csv(csv)
     y = df.pop("TenYearCHD").to_numpy()
     X = df.to_numpy(float)
@@ -42,6 +52,8 @@ def fold_data(csv, fold, sampler="smote"):
         B[:, cat] = np.round(B[:, cat])
         return B
     A = {k: impute(X[i]) for k, i in (("tr", tr), ("va", va), ("te", te))}
+    if feats == "clinical":
+        A = {k: clinical(v, list(df.columns)) for k, v in A.items()}
     sc = RobustScaler().fit(A["tr"])
     A = {k: sc.transform(v) for k, v in A.items()}
     Xt, yt = A["tr"], y[tr]
@@ -94,9 +106,14 @@ def youden(y, p):
     return float(np.clip(th[k], 0, 1))
 
 
-def train_net(D, seed, lr=1e-3, dropout=0.3, wd=1e-4, W=5, k=5, epochs=20, patience=6, model_kw=None, keep=False):
+def train_net(D, seed, lr=1e-3, dropout=0.3, wd=1e-4, W=5, k=5, epochs=20, patience=6, metric="euclid", loss="focal", model_kw=None, keep=False):
     torch.manual_seed(seed); rng = np.random.default_rng(seed)
-    G = Graph(D["Xt"], np.vstack([D["Xv"], D["Xe"]]), k)
+    s = 1.0
+    if metric == "risk":          # distances weighted by the logistic-regression coefficients of the training part
+        sd = D["Xt"].std(0) + 1e-9
+        s = np.abs(LogisticRegression(C=0.1, max_iter=5000).fit(D["Xt"] / sd, D["yt"]).coef_[0]) / sd
+    G = Graph(D["Xt"] * s, np.vstack([D["Xv"], D["Xe"]]) * s, k)
+    crit = focal_bce if loss == "focal" else torch.nn.functional.binary_cross_entropy_with_logits
     X = torch.tensor(np.vstack([D["Xt"], D["Xv"], D["Xe"]]), dtype=torch.float32)
     y = torch.tensor(D["yt"], dtype=torch.float32)
     n, nv = len(D["Xt"]), len(D["Xv"])
@@ -111,10 +128,10 @@ def train_net(D, seed, lr=1e-3, dropout=0.3, wd=1e-4, W=5, k=5, epochs=20, patie
     for ep in range(epochs):
         net.train(); tot = 0
         for b in torch.tensor(rng.permutation(n)).split(32):
-            loss = focal_bce(net(X, b, G, W).squeeze(1), y[b])
-            opt.zero_grad(); loss.backward()
+            L = crit(net(X, b, G, W).squeeze(1), y[b])
+            opt.zero_grad(); L.backward()
             torch.nn.utils.clip_grad_norm_(net.parameters(), 1.0); opt.step()
-            tot += loss.item() * len(b)
+            tot += L.item() * len(b)
         auc = roc_auc_score(D["yv"], predict(va)); hist.append((tot / n, auc))
         if auc > best:
             best, bad = auc, 0
@@ -144,14 +161,14 @@ CONFIGS = {
 }
 
 
-def baseline(name, D, seed):
+def baseline(name, Ds, seed):
     """Reference models. Their main regularization parameter is chosen by validation AUC, as for the proposed model."""
     grid = {"lr": [LogisticRegression(C=c, max_iter=5000) for c in (0.01, 0.1, 1.0)],
             "rf": [RandomForestClassifier(400, min_samples_leaf=n, random_state=seed) for n in (5, 20, 50)],
             "gb": [GradientBoostingClassifier(n_estimators=n, max_depth=d, learning_rate=0.05, random_state=seed) for n in (50, 100, 200) for d in (1, 3)],
             "mlp": [MLPClassifier((128, 64), alpha=a, learning_rate_init=1e-3, max_iter=n, random_state=seed) for a in (1e-2, 1.0, 10.0) for n in (5, 20)]}
     best = None
-    for m in grid[name.replace("_leaky", "")]:
+    for D, m in ((D, m) for D in Ds for m in grid[name.replace("_leaky", "")]):
         m.fit(D["Xt"], D["yt"])
         pv = m.predict_proba(D["Xv"])[:, 1]; v = roc_auc_score(D["yv"], pv)
         if best is None or v > best["val_auc"]:
@@ -167,9 +184,9 @@ def job(a):
         return f
     kw = dict(CONFIGS.get(name, {})) if kind == "net" else dict(sampler="leaky") if name.endswith("_leaky") else {}
     hp = dict(hp); kw = {"sampler": hp.pop("sampler", "none"), **kw}
-    D = fold_data(csv, fold, kw.pop("sampler"))
-    if kind == "base":
-        r = baseline(name, D, seed)
+    sampler = kw.pop("sampler"); D = fold_data(csv, fold, sampler, hp.pop("feats", "raw"))
+    if kind == "base":            # both input sets are offered to the baselines as well
+        r = baseline(name, [D] if sampler == "leaky" else [D, fold_data(csv, fold, sampler, "clinical")], seed)
     else:
         r = train_net(D, seed, **{**hp, **kw})
     np.savez(f, y=D["ye"], yv=D["yv"], idx=D["te"], **r)
